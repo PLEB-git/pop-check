@@ -102,7 +102,7 @@ details summary{cursor:pointer;font-weight:600}
 <div id="setup" class="wrap stack">
   <div class="brand">
     <h1>POP Tray Check</h1>
-    <span class="eyebrow">Cabinet walk · v9</span>
+    <span class="eyebrow">Cabinet walk · v10</span>
   </div>
   <p class="muted" style="margin:0">Load the patching list, pick the POP, then say the positions you see in each tray. Spoken and listed is <b>OK</b>, listed but not spoken is <b>DP</b>, spoken but not listed is <b>Patch found</b>.</p>
 
@@ -568,16 +568,15 @@ const KW={
   accept:/^(klopt|correct|accept|overnemen|akkoord)$/,
   not:/^(niet|not|remove|weg|schrap|delete|geen)$/, tray:/^(lade|tray|cassette)$/, prev:/^(vorige|previous|back)$/
 };
-function splitDigits(s,maxPos,listed){
+function splitDigits(s,maxPos,listed,before){
   // the phone glued spoken numbers together ("123456"): try every split, prefer listed ports, called in ascending order
-  if(s.length>30) return [];
+  if(s.length>26) return [];
   let best=null;
   (function go(i,parts,score){
-    if(best&&score>=best.score) return;
-    if(i===s.length){ best={parts:parts.slice(),score}; return; }
+    if(i===s.length){ if(!best||score<best.score) best={parts:parts.slice(),score}; return; }
     for(let l=1;l<=2&&i+l<=s.length;l++){ const p=s.slice(i,i+l); if(p[0]==="0") continue; const v=+p; if(v<1||v>maxPos) continue;
-      const prev=parts[parts.length-1];
-      parts.push(v); go(i+l,parts,score+(l===1?(listed.has(v)?1:4):(listed.has(v)?4:20))+(prev!=null&&v<=prev?15:0)-(prev!=null&&v===prev+1?(l===2?20:1):0)); parts.pop(); }
+      const prev=parts.length?parts[parts.length-1]:before;
+      parts.push(v); go(i+l,parts,score+1+(l===1?(listed.has(v)?1:4):(listed.has(v)?4:20))+(prev!=null&&v<=prev?15:0)-(prev!=null&&v===prev+1?(l===2?20:1):0)); parts.pop(); }
   })(0,[],0);
   return best?best.parts:[];
 }
@@ -597,7 +596,7 @@ function parse(text){
     if(w==="§nl"){out.push({k:"nl"});continue}
     if(w==="§dp"){out.push({k:"dp"});continue}
     if(/^\d+$/.test(w)&&out.length&&out[out.length-1].k==="tray"){out.push({k:"n",v:+w});continue}
-    if(/^\d+$/.test(w)){const v=+w; if(v>=1&&v<=maxPos&&w.length<3) out.push({k:"n",v}); else splitDigits(w,maxPos,tr.listed).forEach(v=>out.push({k:"n",v})); continue}
+    if(/^\d+$/.test(w)){const v=+w; if(v>=1&&v<=maxPos&&w.length<3) out.push({k:"n",v}); else splitDigits(w,maxPos,tr.listed,(()=>{for(let q=out.length-1;q>=0;q--) if(out[q].k==="n") return out[q].v; return undefined})()).forEach(v=>out.push({k:"n",v})); continue}
     const wn=wordNum(w);
     if(wn!=null){
       if(TENS_EN.has(w)&&toks[i+1]&&W[toks[i+1]]!=null&&W[toks[i+1]]<10){out.push({k:"n",v:wn+W[toks[i+1]]});i++;continue}
