@@ -102,7 +102,7 @@ details summary{cursor:pointer;font-weight:600}
 <div id="setup" class="wrap stack">
   <div class="brand">
     <h1>POP Tray Check</h1>
-    <span class="eyebrow">Cabinet walk · v16</span>
+    <span class="eyebrow">Cabinet walk · v17</span>
   </div>
   <p class="muted" style="margin:0">Load the patching list, pick the POP, then say the positions you see in each tray. Spoken and listed is <b>OK</b>, listed but not spoken is <b>DP</b>, spoken but not listed is <b>Patch found</b>.</p>
 
@@ -168,8 +168,6 @@ details summary{cursor:pointer;font-weight:600}
     <table class="tbl"><tbody>
       <tr><td><span class="cmd">3 5 7 17</span></td><td>These positions have a patch</td></tr>
       <tr><td><span class="cmd">1 tot 24</span> / <span class="cmd">1 to 24</span></td><td>A whole range</td></tr>
-      <tr><td><span class="cmd">alles</span> / <span class="cmd">all</span></td><td>Every listed position is there</td></tr>
-      <tr><td><span class="cmd">alles behalve 5 9</span></td><td>All there except 5 and 9 (they become DP)</td></tr>
       <tr><td><span class="cmd">geen label 17</span></td><td>Patch on 17 but no UTAC label (NL)</td></tr>
       <tr><td><span class="cmd">DP 12</span> / <span class="cmd">niet 12</span></td><td>12 has no patch (DP)</td></tr>
       <tr><td><span class="cmd">volgende</span> / <span class="cmd">next</span></td><td>Close this tray and go to the next</td></tr>
@@ -566,7 +564,7 @@ function wordNum(w){
 }
 const KW={
   next:/^(volgende|next|klaar|done|verder)$/, undo:/^(terug|undo|ongedaan|fout|oeps|oops|wis|wissen)$/, repeat:/^(herhaal|herhalen|repeat|again)$/,
-  range:/^(tot|to|till|until|through|thru|tm|t\/m)$/, all:/^(alles|all|allemaal|alle)$/, except:/^(behalve|except|buiten)$/,
+  range:/^(tot|to|till|until|through|thru|tm|t\/m)$/,
   accept:/^(klopt|correct|accept|overnemen|akkoord)$/,
   not:/^(niet|not|remove|weg|schrap|delete|geen)$/, tray:/^(lade|tray|cassette)$/, prev:/^(vorige|previous|back)$/
 };
@@ -588,7 +586,7 @@ function tokenize(text){
   t=t.replace(/(\d)\s*[-–]\s*(\d)/g,"$1 tot $2").replace(/[,.;:!?()"]/g," ").replace(/-/g," ");
   // status words, including how iPhone dictation mishears them
   t=t.replace(/\b(geen|no|nul|now|know|zonder|without|nee)\s+(labels?|etiket|leeble|lable)\b/g," §nl ").replace(/\b(labels?|lable|etiket)\b/g," §nl ").replace(/\bn\s?l\b|\benel\b|\bnoleebel\b/g," §nl ");
-  t=t.replace(/\bgeen\s+(patch|patches|patching|passing|pets|petch|pech)\b/g," §dp ").replace(/\b(de|dee|the)\s+(patch|petch|pets)\b/g," §dp ").replace(/\b(d\s?p|dp|deepee|dipi|depe|diep|diepe|deep|dieppatch|deeppatch|depatch|dispatch|dispatches)\b/g," §dp ");
+  t=t.replace(/\b(geen|no|nee|niet|know|now)\s+(patch|patches|patching|passing|pets|petch|pech)\b/g," §dp ").replace(/\b(de|dee|the)\s+(patch|petch|pets)\b/g," §dp ").replace(/\b(d\s?p|dp|deepee|dipi|depe|diep|diepe|deep|dieppatch|deeppatch|depatch|dispatch|dispatches)\b/g," §dp ");
   t=t.replace(/\btot en met\b/g," tot ").replace(/\bt\/m\b/g," tot ");
   return t.split(/\s+/).filter(Boolean);
 }
@@ -767,7 +765,7 @@ function voskWords(){
   const u=["een","twee","drie","vier","vijf","zes","zeven","acht","negen"], te=["twintig","dertig","veertig","vijftig","zestig","zeventig","tachtig","negentig"];
   const w=[...u,"één","nul","tien","elf","twaalf","dertien","veertien","vijftien","zestien","zeventien","achttien","negentien",...te,"honderd","en"];
   te.forEach(t=>u.forEach(x=>{ w.push(x+(x==="twee"||x==="drie"?"ën":"en")+t); }));
-  w.push("geen","label","no","dp","de","patch","volgende","terug","herhaal","alles","behalve","tot","niet","lade","vorige","klopt","ok","found","[unk]");
+  w.push("geen","label","no","dp","de","patch","volgende","terug","herhaal","tot","niet","lade","vorige","klopt","ok","found","[unk]");
   return w;
 }
 function loadScript(src){ return new Promise((ok,bad)=>{ const sc=document.createElement("script"); sc.src=src; sc.onload=ok; sc.onerror=()=>bad(new Error("script")); document.head.appendChild(sc); }); }
@@ -800,11 +798,11 @@ async function startVosk(){
       try{ vk.model.on("error",m=>{ vk.err="model: "+String(m&&(m.error||m.message)||"error"); }); }catch(_){}
     }
     if(!wantMic){ stream.getTracks().forEach(t=>t.stop()); vkLoading=false; recStarting=false; return; }
-    const rec=new vk.model.KaldiRecognizer(ctx.sampleRate,JSON.stringify(voskWords())); vk.rec=rec;
+    const rec=new vk.model.KaldiRecognizer(ctx.sampleRate,JSON.stringify(voskWords())); vk.rec=rec; try{ rec.setWords(true); }catch(_){}
     rec.on("error",m=>{ vk.err=String(m&&(m.error||m.message)||"recognizer error"); });
-    rec.on("result",m=>{ vk.nRes++; vk.last="final: "+(((m.result&&m.result.text)||"")||"(empty)"); });
+    rec.on("result",m=>{ vk.nRes++; vk.dropped=""; vk.last="final: "+(((m.result&&m.result.text)||"")||"(empty)"); });
     rec.on("partialresult",m=>{ vk.nPart++; const t=((m.result&&m.result.partial)||""); if(t) vk.last="hearing: "+t; });
-    rec.on("result",m=>{ const t=((m.result&&m.result.text)||"").trim(); if(vk.skipFinal){ vk.skipFinal=false; vOff=vFull.length; return; } if(!t) return; vFull+=t+" "; voiceLive(vFull.slice(vOff)); });
+    rec.on("result",m=>{ const t=voskSure(m.result); if(vk.skipFinal){ vk.skipFinal=false; vOff=vFull.length; return; } if(!t) return; vFull+=t+" "; voiceLive(vFull.slice(vOff)); });
     rec.on("partialresult",m=>{ const t=((m.result&&m.result.partial)||"").trim(); if(!t) return; voiceLive(vFull.slice(vOff)+t); });
     try{ await Promise.race([ctx.resume(),new Promise(r=>setTimeout(r,1500))]); }catch(_){}
     const src=ctx.createMediaStreamSource(stream), node=ctx.createScriptProcessor(4096,1,1);
@@ -820,6 +818,16 @@ async function startVosk(){
     voskBroken=true; $("micHint").textContent="Offline speech isn't available ("+(err&&err.message||err)+"), using iPhone dictation."; 
     startMic();
   }
+}
+// a grammar recogniser turns noise into the nearest number word; drop words it isn't sure about
+const VOSK_MIN_CONF=0.6;
+function voskSure(r){
+  if(!r) return ""; const ws=r.result;
+  if(!Array.isArray(ws)||!ws.length) return (r.text||"").trim();
+  const keep=[], drop=[];
+  ws.forEach(x=>{ (x.conf==null||x.conf>=VOSK_MIN_CONF?keep:drop).push(x); });
+  if(drop.length) vk.dropped=drop.map(x=>x.word+"("+x.conf.toFixed(2)+")").join(" ");
+  return keep.map(x=>x.word).join(" ").trim();
 }
 function vkWake(){
   if(!vk.on) return;
@@ -837,7 +845,7 @@ function stopVosk(){
 setInterval(()=>{ const box=$("vkDbg"); if(!box) return; box.hidden=!vk.on&&!vkLoading; if(box.hidden) return;
   $("vkLvl").style.width=Math.min(100,Math.round((vk.lvl||0)*400))+"%";
   $("vkInfo").textContent=`mic ${vk.ctx?vk.ctx.state:"-"} ${vk.ctx?vk.ctx.sampleRate:""}Hz · track ${vk.stream?(vk.stream.getAudioTracks()[0]||{}).readyState+((vk.stream.getAudioTracks()[0]||{}).muted?" muted":""):"-"} · audio ${vk.nBuf||0}/${vk.nFed||0} · words ${vk.nPart||0}/${vk.nRes||0}${speakingHold?" · hold":""}${softPaused?" · paused":""}${vk.err?" · ERR "+vk.err:""}`;
-  $("vkPart").textContent=vk.last||""; },250);
+  $("vkPart").textContent=(vk.last||"")+(vk.dropped?" · ignored: "+vk.dropped:""); },250);
 setInterval(()=>{ if(vk.on&&vk.ctx&&vk.ctx.state!=="running"&&!softPaused){ setRecState("tap"); $("micHint").textContent="The iPhone paused the microphone. Tap anywhere to listen again."; } },2000);
 
 /* Voice is applied live: the whole phrase since the last "volgende" is re-read on every update,
