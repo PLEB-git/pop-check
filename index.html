@@ -567,7 +567,7 @@ function splitDigits(s,maxPos,listed){
   const n=s.length, best=new Array(n+1).fill(null); best[0]={parts:[],score:0};
   for(let i=0;i<n;i++){ if(!best[i]) continue;
     for(let l=1;l<=3&&i+l<=n;l++){ const p=s.slice(i,i+l); if(p[0]==="0") continue; const v=+p; if(v<1||v>maxPos) continue;
-      const sc=best[i].score+(listed.has(v)?2:(l===1?4:10)); if(!best[i+l]||sc<best[i+l].score) best[i+l]={parts:best[i].parts.concat(v),score:sc}; } }
+      const prev=best[i].parts[best[i].parts.length-1]; const sc=best[i].score+(listed.has(v)?2:(l===1?4:10))+(prev!=null&&v<=prev?15:0); /* ports are called in order */ if(!best[i+l]||sc<best[i+l].score) best[i+l]={parts:best[i].parts.concat(v),score:sc}; } }
   return best[n]?best[n].parts:[];
 }
 function tokenize(text){
