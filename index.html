@@ -563,12 +563,17 @@ const KW={
   not:/^(niet|not|remove|weg|schrap|delete|geen)$/, tray:/^(lade|tray|cassette)$/, prev:/^(vorige|previous|back)$/
 };
 function splitDigits(s,maxPos,listed){
-  // split "2025" into [20,25] etc. Prefer fewest parts, then listed parts
-  const n=s.length, best=new Array(n+1).fill(null); best[0]={parts:[],score:0};
-  for(let i=0;i<n;i++){ if(!best[i]) continue;
-    for(let l=1;l<=3&&i+l<=n;l++){ const p=s.slice(i,i+l); if(p[0]==="0") continue; const v=+p; if(v<1||v>maxPos) continue;
-      const prev=best[i].parts[best[i].parts.length-1]; const sc=best[i].score+(listed.has(v)?2:(l===1?4:10))+(prev!=null&&v<=prev?15:0); /* ports are called in order */ if(!best[i+l]||sc<best[i+l].score) best[i+l]={parts:best[i].parts.concat(v),score:sc}; } }
-  return best[n]?best[n].parts:[];
+  // the phone glued spoken numbers together ("123456"): try every split, prefer listed ports, called in ascending order
+  if(s.length>30) return [];
+  let best=null;
+  (function go(i,parts,score){
+    if(best&&score>=best.score) return;
+    if(i===s.length){ best={parts:parts.slice(),score}; return; }
+    for(let l=1;l<=2&&i+l<=s.length;l++){ const p=s.slice(i,i+l); if(p[0]==="0") continue; const v=+p; if(v<1||v>maxPos) continue;
+      const prev=parts[parts.length-1];
+      parts.push(v); go(i+l,parts,score+(listed.has(v)?2:(l===1?4:10))+(prev!=null&&v<=prev?15:0)); parts.pop(); }
+  })(0,[],0);
+  return best?best.parts:[];
 }
 function tokenize(text){
   let t=" "+text.toLowerCase().normalize("NFC")+" ";
