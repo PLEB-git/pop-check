@@ -102,7 +102,7 @@ details summary{cursor:pointer;font-weight:600}
 <div id="setup" class="wrap stack">
   <div class="brand">
     <h1>POP Tray Check</h1>
-    <span class="eyebrow">Cabinet walk · v10</span>
+    <span class="eyebrow">Cabinet walk · v11</span>
   </div>
   <p class="muted" style="margin:0">Load the patching list, pick the POP, then say the positions you see in each tray. Spoken and listed is <b>OK</b>, listed but not spoken is <b>DP</b>, spoken but not listed is <b>Patch found</b>.</p>
 
@@ -596,7 +596,8 @@ function parse(text){
     if(w==="§nl"){out.push({k:"nl"});continue}
     if(w==="§dp"){out.push({k:"dp"});continue}
     if(/^\d+$/.test(w)&&out.length&&out[out.length-1].k==="tray"){out.push({k:"n",v:+w});continue}
-    if(/^\d+$/.test(w)){const v=+w; if(v>=1&&v<=maxPos&&w.length<3) out.push({k:"n",v}); else splitDigits(w,maxPos,tr.listed,(()=>{for(let q=out.length-1;q>=0;q--) if(out[q].k==="n") return out[q].v; return undefined})()).forEach(v=>out.push({k:"n",v})); continue}
+    if(/^\d+$/.test(w)){const v=+w; if(w.length===2&&!tr.listed.has(v)&&tr.listed.has(+w[0])&&tr.listed.has(+w[1])&&+w[0]<+w[1]){ out.push({k:"n",v:+w[0]},{k:"n",v:+w[1]}); continue; } // "2, 8" heard as 28: 28 isn't on this tray but 2 and 8 are
+      if(v>=1&&v<=maxPos&&w.length<3) out.push({k:"n",v}); else splitDigits(w,maxPos,tr.listed,(()=>{for(let q=out.length-1;q>=0;q--) if(out[q].k==="n") return out[q].v; return undefined})()).forEach(v=>out.push({k:"n",v})); continue}
     const wn=wordNum(w);
     if(wn!=null){
       if(TENS_EN.has(w)&&toks[i+1]&&W[toks[i+1]]!=null&&W[toks[i+1]]<10){out.push({k:"n",v:wn+W[toks[i+1]]});i++;continue}
