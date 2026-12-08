@@ -102,7 +102,7 @@ details summary{cursor:pointer;font-weight:600}
 <div id="setup" class="wrap stack">
   <div class="brand">
     <h1>POP Tray Check</h1>
-    <span class="eyebrow">Cabinet walk · v7</span>
+    <span class="eyebrow">Cabinet walk · v8</span>
   </div>
   <p class="muted" style="margin:0">Load the patching list, pick the POP, then say the positions you see in each tray. Spoken and listed is <b>OK</b>, listed but not spoken is <b>DP</b>, spoken but not listed is <b>Patch found</b>.</p>
 
@@ -712,26 +712,32 @@ function startMic(){
 }
 /* iPhone listening ends by itself after pauses and errors: keep one session alive, restart with backoff,
    and pause it while the phone talks so the read-back doesn't break or confuse it. */
-let recBackoff=300, recTimer=0, speakingHold=false, recStarting=false;
+let recBackoff=300, recTimer=0, speakingHold=false, recStarting=false, recFails=0;
+// any tap on the page counts as permission to start the microphone again
+document.addEventListener("pointerdown",e=>{ if(wantMic&&!dict&&!recOn&&!speakingHold&&!e.target.closest("#micBtn,#backSetup,#toSummary")){ recFails=0; recStarting=false; recStartNative(); } },true);
 function setRecState(st){ const b=$("micBtn"); b.classList.toggle("on",st!=="off");
-  b.textContent=st==="listening"?"Listening":st==="restarting"?"Restarting…":st==="paused"?"Paused while speaking":"Start listening"; }
+  b.textContent=st==="listening"?"Listening":st==="restarting"?"Restarting…":st==="paused"?"Paused while speaking":st==="tap"?"Tap to listen":"Start listening"; }
 function recStartNative(){
   clearTimeout(recTimer); recTimer=0;
   if(!wantMic||speakingHold||recOn||recStarting) return;
   const SR=nativeRec(); const lang=$("lang").value;
   try{ if(rec){ rec.onend=rec.onerror=rec.onresult=rec.onstart=null; try{rec.abort()}catch(e){} } }catch(e){}
   const r=new SR(); rec=r; r.lang=lang==="nl"?"nl-NL":"en-US"; r.continuous=true; r.interimResults=true;
-  r.onstart=()=>{ if(rec!==r) return; recStarting=false; recOn=true; vOff=0; vFull=""; vIgnore=false; recBackoff=300; setRecState("listening"); micHintDefault(); };
+  r.onstart=()=>{ if(rec!==r) return; recStarting=false; recFails=0; recOn=true; vOff=0; vFull=""; vIgnore=false; recBackoff=300; setRecState("listening"); micHintDefault(); };
   r.onresult=e=>{ if(rec!==r||vIgnore) return; let full=""; for(let i=0;i<e.results.length;i++) full+=e.results[i][0].transcript+" "; vFull=full; voiceLive(full.slice(vOff)); };
   r.onerror=e=>{ if(rec!==r) return;
     if(e.error==="not-allowed"||e.error==="service-not-allowed"){ wantMic=false; recStarting=false; failMic({code:"not_granted"}); return; }
     if(e.error!=="no-speech"&&e.error!=="aborted"){ recBackoff=Math.min(recBackoff*2,4000); $("micHint").textContent="Microphone hiccup ("+e.error+"), restarting…"; } };
   r.onend=()=>{ if(rec!==r) return; recOn=false; recStarting=false; voiceCommit(false);
     if(wantMic&&!speakingHold){ setRecState("restarting"); recTimer=setTimeout(recStartNative,recBackoff); } else if(!wantMic) setRecState("off"); };
-  try{ recStarting=true; r.start(); setRecState("restarting"); }
+  try{ recStarting=true; r.start(); setRecState("restarting");
+    // iPhone sometimes ignores a start it didn't get from a tap: notice that and try again, then ask for a tap
+    setTimeout(()=>{ if(rec===r&&recStarting&&!recOn){ recStarting=false; recFails++;
+      if(recFails>=3){ setRecState("tap"); $("micHint").textContent="The iPhone stopped the microphone. Tap anywhere on the screen to listen again."; }
+      else recTimer=setTimeout(recStartNative,recBackoff); } },2500); }
   catch(e){ recStarting=false; recBackoff=Math.min(recBackoff*2,4000); recTimer=setTimeout(recStartNative,recBackoff); }
 }
-setInterval(()=>{ if(wantMic&&!dict&&!recOn&&!recStarting&&!speakingHold&&!recTimer) recStartNative(); },3000);
+setInterval(()=>{ if(wantMic&&!dict&&!recOn&&!recStarting&&!speakingHold&&!recTimer&&recFails<3) recStartNative(); },3000);
 document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible"&&wantMic&&!dict&&!recOn) { recStarting=false; recStartNative(); } });
 function holdRecForSpeech(on){
   if(dict||!wantMic) return;
@@ -768,7 +774,7 @@ function failMic(err){
     :c==="dismissed"?"Tap Start listening again to allow the microphone."
     :"Voice isn't available in this view. Tap the text box and use your keyboard’s mic, it works the same.";
 }
-$("micBtn").addEventListener("click",()=>{ const on=$("micBtn").classList.contains("on"); if(on) stopMic(); else {startMic();requestWake();} });
+$("micBtn").addEventListener("click",()=>{ if(wantMic&&!dict&&!recOn&&!recStarting){ recFails=0; recStartNative(); return; } const on=$("micBtn").classList.contains("on"); if(on) stopMic(); else {startMic();requestWake();} });
 
 let wake=null;
 async function requestWake(){ try{ if(navigator.wakeLock&&!wake){ wake=await navigator.wakeLock.request("screen"); wake.addEventListener("release",()=>wake=null);} }catch(e){} }
