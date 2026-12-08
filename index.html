@@ -102,7 +102,7 @@ details summary{cursor:pointer;font-weight:600}
 <div id="setup" class="wrap stack">
   <div class="brand">
     <h1>POP Tray Check</h1>
-    <span class="eyebrow">Cabinet walk · v15</span>
+    <span class="eyebrow">Cabinet walk · v16</span>
   </div>
   <p class="muted" style="margin:0">Load the patching list, pick the POP, then say the positions you see in each tray. Spoken and listed is <b>OK</b>, listed but not spoken is <b>DP</b>, spoken but not listed is <b>Patch found</b>.</p>
 
@@ -218,6 +218,7 @@ details summary{cursor:pointer;font-weight:600}
         <button type="button" id="nextBtn" class="big primary">Next →</button>
       </div>
       <div class="row" style="justify-content:space-between;gap:8px"><button type="button" id="prevBtn" class="small" style="min-height:38px">← Previous tray</button><div id="micHint" class="small muted" style="flex:1;min-width:0;text-align:right"></div></div>
+      <div id="vkDbg" class="small muted" hidden style="font-family:ui-monospace,monospace;font-size:12px;margin-top:6px"><div style="height:6px;background:#2a3133;border-radius:3px;overflow:hidden"><div id="vkLvl" style="height:100%;width:0;background:#5bb8c0"></div></div><div id="vkInfo"></div><div id="vkPart"></div></div>
     </div>
   </div>
 </div>
@@ -761,7 +762,7 @@ function holdRecForSpeech(on){
    Apple's dictation stops after silence and won't restart without a tap. Vosk keeps one microphone stream
    open and recognises on the phone itself, limited to number and status words, so "twee acht" stays 2 8. */
 const VOSK_MODEL="vosk/model-nl.tar.gz", VOSK_CACHE="pop-vosk-v1";
-let vk={on:false,model:null,rec:null,ctx:null,stream:null,node:null,skipFinal:false}, voskBroken=false;
+let vk={on:false,model:null,rec:null,ctx:null,stream:null,node:null,skipFinal:false,nBuf:0,nFed:0,nPart:0,nRes:0,lvl:0,last:"",err:""}, voskBroken=false;
 function voskWords(){
   const u=["een","twee","drie","vier","vijf","zes","zeven","acht","negen"], te=["twintig","dertig","veertig","vijftig","zestig","zeventig","tachtig","negentig"];
   const w=[...u,"één","nul","tien","elf","twaalf","dertien","veertien","vijftien","zestien","zeventien","achttien","negentien",...te,"honderd","en"];
@@ -796,13 +797,19 @@ async function startVosk(){
       $("micHint").textContent="Loading the Dutch speech model…";
       if(!window.Vosk) await loadScript("vosk/vosk.js");
       vk.model=await Vosk.createModel(await voskModelUrl());
+      try{ vk.model.on("error",m=>{ vk.err="model: "+String(m&&(m.error||m.message)||"error"); }); }catch(_){}
     }
     if(!wantMic){ stream.getTracks().forEach(t=>t.stop()); vkLoading=false; recStarting=false; return; }
     const rec=new vk.model.KaldiRecognizer(ctx.sampleRate,JSON.stringify(voskWords())); vk.rec=rec;
+    rec.on("error",m=>{ vk.err=String(m&&(m.error||m.message)||"recognizer error"); });
+    rec.on("result",m=>{ vk.nRes++; vk.last="final: "+(((m.result&&m.result.text)||"")||"(empty)"); });
+    rec.on("partialresult",m=>{ vk.nPart++; const t=((m.result&&m.result.partial)||""); if(t) vk.last="hearing: "+t; });
     rec.on("result",m=>{ const t=((m.result&&m.result.text)||"").trim(); if(vk.skipFinal){ vk.skipFinal=false; vOff=vFull.length; return; } if(!t) return; vFull+=t+" "; voiceLive(vFull.slice(vOff)); });
     rec.on("partialresult",m=>{ const t=((m.result&&m.result.partial)||"").trim(); if(!t) return; voiceLive(vFull.slice(vOff)+t); });
+    try{ await Promise.race([ctx.resume(),new Promise(r=>setTimeout(r,1500))]); }catch(_){}
     const src=ctx.createMediaStreamSource(stream), node=ctx.createScriptProcessor(4096,1,1);
-    node.onaudioprocess=e=>{ if(vk.on&&!softPaused&&!speakingHold&&vk.rec){ try{ vk.rec.acceptWaveform(e.inputBuffer); }catch(_){} } };
+    node.onaudioprocess=e=>{ vk.nBuf++; const d=e.inputBuffer.getChannelData(0); let q=0; for(let i=0;i<d.length;i+=8) q+=d[i]*d[i]; vk.lvl=Math.sqrt(q/(d.length/8));
+      if(vk.on&&!softPaused&&!speakingHold&&vk.rec){ try{ vk.rec.acceptWaveform(e.inputBuffer); vk.nFed++; }catch(err){ vk.err=String(err&&err.message||err); } } };
     src.connect(node); node.connect(ctx.destination); vk.node=node; vk.src=src;
     stream.getAudioTracks()[0].addEventListener("ended",()=>{ if(vk.on){ setRecState("tap"); $("micHint").textContent="The microphone was taken away. Tap anywhere to listen again."; } });
     vFull=""; vOff=0; vk.on=true; recOn=true; recStarting=false; vkLoading=false; setRecState("listening");
@@ -827,6 +834,10 @@ function stopVosk(){
   try{ vk.stream&&vk.stream.getTracks().forEach(t=>t.stop()); }catch(e){} vk.stream=null;
   setRecState("off");
 }
+setInterval(()=>{ const box=$("vkDbg"); if(!box) return; box.hidden=!vk.on&&!vkLoading; if(box.hidden) return;
+  $("vkLvl").style.width=Math.min(100,Math.round((vk.lvl||0)*400))+"%";
+  $("vkInfo").textContent=`mic ${vk.ctx?vk.ctx.state:"-"} ${vk.ctx?vk.ctx.sampleRate:""}Hz · track ${vk.stream?(vk.stream.getAudioTracks()[0]||{}).readyState+((vk.stream.getAudioTracks()[0]||{}).muted?" muted":""):"-"} · audio ${vk.nBuf||0}/${vk.nFed||0} · words ${vk.nPart||0}/${vk.nRes||0}${speakingHold?" · hold":""}${softPaused?" · paused":""}${vk.err?" · ERR "+vk.err:""}`;
+  $("vkPart").textContent=vk.last||""; },250);
 setInterval(()=>{ if(vk.on&&vk.ctx&&vk.ctx.state!=="running"&&!softPaused){ setRecState("tap"); $("micHint").textContent="The iPhone paused the microphone. Tap anywhere to listen again."; } },2000);
 
 /* Voice is applied live: the whole phrase since the last "volgende" is re-read on every update,
