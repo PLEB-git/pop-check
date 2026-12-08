@@ -438,7 +438,7 @@ function renderRun(flashPos){
   $("emptyTray").hidden=tr.items.length>0;
   $("nextBtn").textContent=cur===plan.trays.length-1?"Finish →":"Next →";
 }
-$("chips").addEventListener("click",e=>{
+$("chips").addEventListener("click",e=>{ voiceCommit();
   const b=e.target.closest(".chip"); if(!b) return; const tr=T(), r=res(tr.tray);
   snapshot();
   if(b.dataset.pf){const p=+b.dataset.pf;r.found=r.found.filter(f=>f.pos!==p);}
@@ -567,7 +567,7 @@ function splitDigits(s,maxPos,listed){
   const n=s.length, best=new Array(n+1).fill(null); best[0]={parts:[],score:0};
   for(let i=0;i<n;i++){ if(!best[i]) continue;
     for(let l=1;l<=3&&i+l<=n;l++){ const p=s.slice(i,i+l); if(p[0]==="0") continue; const v=+p; if(v<1||v>maxPos) continue;
-      const sc=best[i].score+(listed.has(v)?2:10); if(!best[i+l]||sc<best[i+l].score) best[i+l]={parts:best[i].parts.concat(v),score:sc}; } }
+      const sc=best[i].score+(listed.has(v)?2:(l===1?4:10)); if(!best[i+l]||sc<best[i+l].score) best[i+l]={parts:best[i].parts.concat(v),score:sc}; } }
   return best[n]?best[n].parts:[];
 }
 function tokenize(text){
@@ -659,9 +659,9 @@ function commitTyped(){ const v=$("typeIn").value; liveRestore(); $("typeIn").va
 $("typeIn").addEventListener("input",()=>{ clearTimeout(liveT); liveT=setTimeout(liveApply,250); });
 $("typeGo").addEventListener("click",()=>{ clearTimeout(liveT); commitTyped(); });
 $("typeIn").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();$("typeGo").click()}});
-$("nextBtn").addEventListener("click",()=>{ clearTimeout(liveT); if($("typeIn").value.trim()) commitTyped(); else liveRestore(); closeTray(); });
-$("undoBtn").addEventListener("click",undo);
-$("prevBtn").addEventListener("click",()=>{ if(cur>0){ cur--; const r=res(T().tray); r.done=false; saveAll(); renderRun(); } });
+$("nextBtn").addEventListener("click",()=>{ voiceCommit(); clearTimeout(liveT); if($("typeIn").value.trim()) commitTyped(); else liveRestore(); closeTray(); });
+$("undoBtn").addEventListener("click",()=>{ if(vBase){ voiceCommit(); } undo(); });
+$("prevBtn").addEventListener("click",()=>{ voiceCommit(); if(cur>0){ cur--; const r=res(T().tray); r.done=false; saveAll(); renderRun(); } });
 $("backSetup").addEventListener("click",()=>{ stopMic(); show("setup"); popInfo(); });
 
 /* ---------- speech in ---------- */
@@ -691,13 +691,36 @@ function startMic(){
   const SR=nativeRec(); if(!SR){failMic({code:"unavailable"});return}
   try{
     rec=new SR(); rec.lang=lang==="nl"?"nl-NL":"en-US"; rec.continuous=true; rec.interimResults=true;
-    rec.onresult=e=>{ let interim=""; for(let i=e.resultIndex;i<e.results.length;i++){ const r=e.results[i]; if(r.isFinal) handleText(r[0].transcript,"voice"); else interim+=r[0].transcript; } if(interim) $("heard").innerHTML=`<b>…</b> ${esc(interim)}`; };
+    rec.onstart=()=>{ vOff=0; vIgnore=false; };
+    rec.onresult=e=>{ if(vIgnore) return; let full=""; for(let i=0;i<e.results.length;i++) full+=e.results[i][0].transcript+" "; vFull=full; voiceLive(full.slice(vOff)); };
     rec.onerror=e=>{ if(e.error==="not-allowed"||e.error==="service-not-allowed"){wantMic=false;failMic({code:"not_granted"})} };
     rec.onend=()=>{ recOn=false; if(wantMic){ try{rec.start();recOn=true}catch(e){micUi(false)} } else micUi(false); };
     rec.start(); recOn=true; micUi(true);
   }catch(e){failMic({code:"unavailable"})}
 }
-function stopMic(){ wantMic=false; if(dict) dict.stop().catch(()=>{}); if(rec){try{rec.stop()}catch(e){}} micUi(false); }
+/* Voice is applied live: the whole phrase since the last "volgende" is re-read on every update,
+   so pieces the phone glues or corrects ("12" then "123456") end up right. */
+let vBase=null, vText="", vFull="", vOff=0, vIgnore=false;
+function voiceLive(t){
+  if(!plan||$("run").hidden) return;
+  if(Date.now()<speakingUntil){ vOff=vFull.length; return; }   // our own read-back
+  $("heard").innerHTML=t.trim()?`<b>…</b> ${esc(t.trim())}`:"";
+  const tr=T(); if(vBase&&vBase.tray!==tr.tray) vBase=null;
+  vText=t;
+  if(/\b(volgende|next|klaar|verder|terug|undo|herhaal|repeat|vorige|lade|tray|klopt)\b/i.test(t)){ voiceCommit(); return; }
+  if(!t.trim()) return;
+  if(!vBase) vBase={tray:tr.tray,state:JSON.parse(JSON.stringify(res(tr.tray)))};
+  R[plan.popKey][vBase.tray]=JSON.parse(JSON.stringify(vBase.state));
+  handleText(t,"live");
+}
+function voiceCommit(){
+  const t=vText; vText="";
+  if(vBase&&plan){ R[plan.popKey][vBase.tray]=JSON.parse(JSON.stringify(vBase.state)); } vBase=null;
+  vOff=vFull.length;
+  if(t.trim()) handleText(t,"voice");
+  if(rec&&recOn){ vIgnore=true; try{rec.stop()}catch(e){} }   // start a fresh listening session
+}
+function stopMic(){ voiceCommit(); wantMic=false; if(dict) dict.stop().catch(()=>{}); if(rec){try{rec.stop()}catch(e){}} micUi(false); }
 function failMic(err){
   micUi(false); wantMic=false;
   const c=err&&err.code;
