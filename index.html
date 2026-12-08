@@ -102,7 +102,7 @@ details summary{cursor:pointer;font-weight:600}
 <div id="setup" class="wrap stack">
   <div class="brand">
     <h1>POP Tray Check</h1>
-    <span class="eyebrow">Cabinet walk · v14</span>
+    <span class="eyebrow">Cabinet walk · v15</span>
   </div>
   <p class="muted" style="margin:0">Load the patching list, pick the POP, then say the positions you see in each tray. Spoken and listed is <b>OK</b>, listed but not spoken is <b>DP</b>, spoken but not listed is <b>Patch found</b>.</p>
 
@@ -140,6 +140,7 @@ details summary{cursor:pointer;font-weight:600}
       <div class="stack" style="margin-top:10px">
         <div class="grid2">
           <label class="f">Speech language<select id="lang"><option value="nl">Nederlands</option><option value="en">English</option></select></label>
+          <label class="f">Speech engine<select id="engine"><option value="vosk">Offline Dutch (steady)</option><option value="apple">iPhone dictation</option></select></label>
           <label class="f">Read back after each tray<select id="readback"><option value="ex">Only problems</option><option value="all">Problems + next tray</option><option value="off">Silent</option></select></label>
         </div>
         <div class="typerow">
@@ -366,7 +367,7 @@ function refreshPops(){
   popInfo();
 }
 ["popSel","cabSel","trayFrom","trayTo"].forEach(id=>$(id).addEventListener("change",()=>{popInfo();saveAll()}));
-["rate","lang","readback","wOK","wDP","wNL","wPF"].forEach(id=>$(id).addEventListener("change",saveAll));
+["engine","rate","lang","readback","wOK","wDP","wNL","wPF"].forEach(id=>$(id).addEventListener("change",saveAll));
 function popInfo(){
   const p=buildPlan(); if(!p){$("popInfo").textContent="No rows with a tray and position number. Check the columns above.";$("startBtn").disabled=true;return}
   $("startBtn").disabled=false;
@@ -581,7 +582,8 @@ function splitDigits(s,maxPos,listed,before){
   return best?best.parts:[];
 }
 function tokenize(text){
-  let t=" "+text.toLowerCase().normalize("NFC")+" ";
+  let t=" "+text.toLowerCase().normalize("NFC").replace(/\[unk\]/g," ")+" ";
+  t=t.replace(/\b(een|twee|drie|vier|vijf|zes|zeven|acht|negen)\s+en\s+(twintig|dertig|veertig|vijftig|zestig|zeventig|tachtig|negentig)\b/g,"$1en$2");
   t=t.replace(/(\d)\s*[-–]\s*(\d)/g,"$1 tot $2").replace(/[,.;:!?()"]/g," ").replace(/-/g," ");
   // status words, including how iPhone dictation mishears them
   t=t.replace(/\b(geen|no|nul|now|know|zonder|without|nee)\s+(labels?|etiket|leeble|lable)\b/g," §nl ").replace(/\b(labels?|lable|etiket)\b/g," §nl ").replace(/\bn\s?l\b|\benel\b|\bnoleebel\b/g," §nl ");
@@ -701,6 +703,7 @@ function micUi(on){ $("micBtn").classList.toggle("on",on); $("micBtn").textConte
 function startMic(){
   wantMic=true;
   const lang=$("lang").value;
+  if(!dict&&$("engine").value==="vosk"&&!voskBroken){ startVosk(); return; }
   if(dict){
     dict.start({language:lang}).catch(err=>{
       if(err&&err.code==="unavailable"){ dict.start().catch(e=>failMic(e)); } else failMic(err);
@@ -714,7 +717,7 @@ function startMic(){
    and pause it while the phone talks so the read-back doesn't break or confuse it. */
 let fresh=false, recBackoff=300, recTimer=0, speakingHold=false, recStarting=false, recFails=0;
 // any tap on the page counts as permission to start the microphone again
-document.addEventListener("pointerdown",e=>{ if(wantMic&&!dict&&!recOn&&!speakingHold&&!e.target.closest("#micBtn,#backSetup,#toSummary")){ recFails=0; recStarting=false; recStartNative(); } },true);
+document.addEventListener("pointerdown",e=>{ if(vkLoading) return; if(vk.on){ vkWake(); return; } if(wantMic&&!dict&&!recOn&&!speakingHold&&!e.target.closest("#micBtn,#backSetup,#toSummary")){ recFails=0; recStarting=false; recStartNative(); } },true);
 function setRecState(st){ const b=$("micBtn"); b.classList.toggle("on",st!=="off"&&st!=="soft"&&!(st==="listening"&&softPaused));
   b.textContent=st==="listening"?"Listening":st==="restarting"?"Restarting…":st==="paused"?"Paused while speaking":st==="tap"?"Tap to listen":st==="soft"?"Paused · tap to listen":"Start listening";
   if(st==="listening"&&softPaused) b.textContent="Paused · tap to listen";
@@ -746,13 +749,86 @@ function recStartNative(){
     if(e&&e.name==="InvalidStateError"){ try{r.stop()}catch(_){} }   // still running or letting go: its end restarts it
     else { recBackoff=Math.min(recBackoff*2,4000); recTimer=setTimeout(recStartNative,recBackoff); } }
 }
-setInterval(()=>{ if(wantMic&&!dict&&!recOn&&!recStarting&&!speakingHold&&!recTimer&&recFails<3) recStartNative(); },3000);
+setInterval(()=>{ if(!vkLoading&&!vk.on&&wantMic&&!dict&&!recOn&&!recStarting&&!speakingHold&&!recTimer&&recFails<3) recStartNative(); },3000);
 document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible"&&wantMic&&!dict&&!recOn) { recStarting=false; recStartNative(); } });
 function holdRecForSpeech(on){
   if(dict||!wantMic) return;
+  if(vk.on){ speakingHold=on; if(!on) vkWake(); return; }   // offline engine: just don't listen while the phone talks
   if(on){ speakingHold=true; setRecState("paused"); voiceCommit(false); if(rec){ try{rec.abort()}catch(e){} } }
   else { speakingHold=false; setTimeout(recStartNative,250); }
 }
+/* ---------- offline Dutch recognition (Vosk, runs on the phone) ----------
+   Apple's dictation stops after silence and won't restart without a tap. Vosk keeps one microphone stream
+   open and recognises on the phone itself, limited to number and status words, so "twee acht" stays 2 8. */
+const VOSK_MODEL="vosk/model-nl.tar.gz", VOSK_CACHE="pop-vosk-v1";
+let vk={on:false,model:null,rec:null,ctx:null,stream:null,node:null,skipFinal:false}, voskBroken=false;
+function voskWords(){
+  const u=["een","twee","drie","vier","vijf","zes","zeven","acht","negen"], te=["twintig","dertig","veertig","vijftig","zestig","zeventig","tachtig","negentig"];
+  const w=[...u,"één","nul","tien","elf","twaalf","dertien","veertien","vijftien","zestien","zeventien","achttien","negentien",...te,"honderd","en"];
+  te.forEach(t=>u.forEach(x=>{ w.push(x+(x==="twee"||x==="drie"?"ën":"en")+t); }));
+  w.push("geen","label","no","dp","de","patch","volgende","terug","herhaal","alles","behalve","tot","niet","lade","vorige","klopt","ok","found","[unk]");
+  return w;
+}
+function loadScript(src){ return new Promise((ok,bad)=>{ const sc=document.createElement("script"); sc.src=src; sc.onload=ok; sc.onerror=()=>bad(new Error("script")); document.head.appendChild(sc); }); }
+async function voskModelUrl(){
+  let cache=null; try{ cache=await caches.open(VOSK_CACHE); }catch(e){}
+  let resp=cache?await cache.match(VOSK_MODEL):null;
+  if(!resp){
+    const r=await fetch(VOSK_MODEL); if(!r.ok) throw new Error("model "+r.status);
+    const total=+r.headers.get("content-length")||0, reader=r.body.getReader(), parts=[]; let got=0;
+    for(;;){ const {done,value}=await reader.read(); if(done) break; parts.push(value); got+=value.length;
+      $("micHint").textContent=`Downloading the Dutch speech model (once): ${(got/1048576).toFixed(0)}${total?" / "+(total/1048576).toFixed(0):""} MB`; }
+    const blob=new Blob(parts,{type:"application/gzip"});
+    if(cache){ try{ await cache.put(VOSK_MODEL,new Response(blob)); }catch(e){} }
+    return URL.createObjectURL(blob);
+  }
+  return URL.createObjectURL(await resp.blob());
+}
+let vkLoading=false;
+async function startVosk(){
+  vkLoading=true; recStarting=true; setRecState("restarting"); $("micBtn").textContent="Starting…";
+  try{
+    // the microphone has to be asked for inside the tap, before any waiting
+    const streamP=navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}});
+    const ctx=vk.ctx&&vk.ctx.state!=="closed"?vk.ctx:new (window.AudioContext||window.webkitAudioContext)(); vk.ctx=ctx; ctx.resume().catch(()=>{});
+    const stream=await streamP; vk.stream=stream;
+    if(!vk.model){
+      $("micHint").textContent="Loading the Dutch speech model…";
+      if(!window.Vosk) await loadScript("vosk/vosk.js");
+      vk.model=await Vosk.createModel(await voskModelUrl());
+    }
+    if(!wantMic){ stream.getTracks().forEach(t=>t.stop()); vkLoading=false; recStarting=false; return; }
+    const rec=new vk.model.KaldiRecognizer(ctx.sampleRate,JSON.stringify(voskWords())); vk.rec=rec;
+    rec.on("result",m=>{ const t=((m.result&&m.result.text)||"").trim(); if(vk.skipFinal){ vk.skipFinal=false; vOff=vFull.length; return; } if(!t) return; vFull+=t+" "; voiceLive(vFull.slice(vOff)); });
+    rec.on("partialresult",m=>{ const t=((m.result&&m.result.partial)||"").trim(); if(!t) return; voiceLive(vFull.slice(vOff)+t); });
+    const src=ctx.createMediaStreamSource(stream), node=ctx.createScriptProcessor(4096,1,1);
+    node.onaudioprocess=e=>{ if(vk.on&&!softPaused&&!speakingHold&&vk.rec){ try{ vk.rec.acceptWaveform(e.inputBuffer); }catch(_){} } };
+    src.connect(node); node.connect(ctx.destination); vk.node=node; vk.src=src;
+    stream.getAudioTracks()[0].addEventListener("ended",()=>{ if(vk.on){ setRecState("tap"); $("micHint").textContent="The microphone was taken away. Tap anywhere to listen again."; } });
+    vFull=""; vOff=0; vk.on=true; recOn=true; recStarting=false; vkLoading=false; setRecState("listening");
+    $("micHint").textContent="Listening offline. Say the positions, then “volgende”.";
+  }catch(err){
+    vk.on=false; recOn=false; recStarting=false; vkLoading=false;
+    if(err&&(err.name==="NotAllowedError"||err.name==="SecurityError")){ failMic({code:"not_granted"}); return; }
+    voskBroken=true; $("micHint").textContent="Offline speech isn't available ("+(err&&err.message||err)+"), using iPhone dictation."; 
+    startMic();
+  }
+}
+function vkWake(){
+  if(!vk.on) return;
+  if(vk.ctx&&vk.ctx.state!=="running") vk.ctx.resume().then(()=>{ if(!softPaused) setRecState("listening"); }).catch(()=>{});
+  const tr=vk.stream&&vk.stream.getAudioTracks()[0];
+  if(!tr||tr.readyState==="ended"){ stopVosk(); wantMic=true; startVosk(); }
+}
+function stopVosk(){
+  vk.on=false; recOn=false;
+  try{ vk.src&&vk.src.disconnect(); vk.node&&vk.node.disconnect(); }catch(e){}
+  try{ vk.rec&&vk.rec.remove(); }catch(e){} vk.rec=null;
+  try{ vk.stream&&vk.stream.getTracks().forEach(t=>t.stop()); }catch(e){} vk.stream=null;
+  setRecState("off");
+}
+setInterval(()=>{ if(vk.on&&vk.ctx&&vk.ctx.state!=="running"&&!softPaused){ setRecState("tap"); $("micHint").textContent="The iPhone paused the microphone. Tap anywhere to listen again."; } },2000);
+
 /* Voice is applied live: the whole phrase since the last "volgende" is re-read on every update,
    so pieces the phone glues or corrects ("12" then "123456") end up right. */
 let vBase=null, vText="", vFull="", vOff=0, vIgnore=false;
@@ -771,13 +847,14 @@ function voiceLive(t){
   handleText(t,"live");
 }
 function voiceCommit(restart){
+  if(vk.on&&vText&&vText.trim()&&vFull.slice(vOff).trim()!==vText.trim()) vk.skipFinal=true;
   const t=vText; vText="";
   if(vBase&&plan){ R[plan.popKey][vBase.tray]=JSON.parse(JSON.stringify(vBase.state)); } vBase=null;
   vOff=vFull.length;
   if(t.trim()) handleText(t,"typed");
-  if(restart!==false&&rec&&recOn){ vIgnore=true; try{rec.stop()}catch(e){} }   // start a fresh listening session
+  if(restart!==false&&!vk.on&&rec&&recOn){ vIgnore=true; try{rec.stop()}catch(e){} }   // start a fresh listening session
 }
-function stopMic(){ voiceCommit(false); wantMic=false; softPaused=false; clearTimeout(recTimer); recTimer=0; speakingHold=false; if(dict) dict.stop().catch(()=>{}); if(rec){try{rec.stop()}catch(e){}} recStarting=false; micUi(false); }
+function stopMic(){ voiceCommit(false); wantMic=false; softPaused=false; if(vk.on){ stopVosk(); micUi(false); return; } clearTimeout(recTimer); recTimer=0; speakingHold=false; if(dict) dict.stop().catch(()=>{}); if(rec){try{rec.stop()}catch(e){}} recStarting=false; micUi(false); }
 function failMic(err){
   micUi(false); wantMic=false;
   const c=err&&err.code;
