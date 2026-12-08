@@ -102,7 +102,7 @@ details summary{cursor:pointer;font-weight:600}
 <div id="setup" class="wrap stack">
   <div class="brand">
     <h1>POP Tray Check</h1>
-    <span class="eyebrow">Cabinet walk · v17</span>
+    <span class="eyebrow">Cabinet walk · v18</span>
   </div>
   <p class="muted" style="margin:0">Load the patching list, pick the POP, then say the positions you see in each tray. Spoken and listed is <b>OK</b>, listed but not spoken is <b>DP</b>, spoken but not listed is <b>Patch found</b>.</p>
 
@@ -820,13 +820,14 @@ async function startVosk(){
   }
 }
 // a grammar recogniser turns noise into the nearest number word; drop words it isn't sure about
-const VOSK_MIN_CONF=0.6;
+const VOSK_MIN_CONF=0;   // 0 = keep every word (v17 filter was too strict); low-confidence words still shown as "unsure"
 function voskSure(r){
   if(!r) return ""; const ws=r.result;
   if(!Array.isArray(ws)||!ws.length) return (r.text||"").trim();
   const keep=[], drop=[];
   ws.forEach(x=>{ (x.conf==null||x.conf>=VOSK_MIN_CONF?keep:drop).push(x); });
-  if(drop.length) vk.dropped=drop.map(x=>x.word+"("+x.conf.toFixed(2)+")").join(" ");
+  const unsure=ws.filter(x=>x.conf!=null&&x.conf<0.6);
+  if(unsure.length) vk.dropped=unsure.map(x=>x.word+"("+x.conf.toFixed(2)+")").join(" ");
   return keep.map(x=>x.word).join(" ").trim();
 }
 function vkWake(){
@@ -845,7 +846,7 @@ function stopVosk(){
 setInterval(()=>{ const box=$("vkDbg"); if(!box) return; box.hidden=!vk.on&&!vkLoading; if(box.hidden) return;
   $("vkLvl").style.width=Math.min(100,Math.round((vk.lvl||0)*400))+"%";
   $("vkInfo").textContent=`mic ${vk.ctx?vk.ctx.state:"-"} ${vk.ctx?vk.ctx.sampleRate:""}Hz · track ${vk.stream?(vk.stream.getAudioTracks()[0]||{}).readyState+((vk.stream.getAudioTracks()[0]||{}).muted?" muted":""):"-"} · audio ${vk.nBuf||0}/${vk.nFed||0} · words ${vk.nPart||0}/${vk.nRes||0}${speakingHold?" · hold":""}${softPaused?" · paused":""}${vk.err?" · ERR "+vk.err:""}`;
-  $("vkPart").textContent=(vk.last||"")+(vk.dropped?" · ignored: "+vk.dropped:""); },250);
+  $("vkPart").textContent=(vk.last||"")+(vk.dropped?" · unsure: "+vk.dropped:""); },250);
 setInterval(()=>{ if(vk.on&&vk.ctx&&vk.ctx.state!=="running"&&!softPaused){ setRecState("tap"); $("micHint").textContent="The iPhone paused the microphone. Tap anywhere to listen again."; } },2000);
 
 /* Voice is applied live: the whole phrase since the last "volgende" is re-read on every update,
