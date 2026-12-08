@@ -1,0 +1,952 @@
+<!doctype html>
+<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>[hidden]{display:none!important}body{margin:0}</style>
+<title>POP Tray Check</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;700&display=swap">
+<style>
+/* Layout: one-column field tool; sticky tray header, chip grid of positions, thumb-reach control bar fixed at the bottom. */
+:root{
+  --bg:#f3f5f6; --panel:#ffffff; --fg:#14201f; --muted:#5b6b69; --line:#d5dddc;
+  --accent:#0a7f86; --accent-fg:#ffffff;
+  --ok:#1d8a4b; --ok-bg:#dff3e6; --dp:#c4352b; --dp-bg:#fbe3e0; --nl:#a86a00; --nl-bg:#fbefd6; --pf:#2f5fd0; --pf-bg:#e2e9fb;
+  --pending:#e6ebea; --pending-fg:#43504e;
+  --f-display:"Space Grotesk",system-ui,sans-serif; --f-body:Inter,system-ui,sans-serif; --f-num:"JetBrains Mono",ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0e1514; --panel:#16201f; --fg:#e7efed; --muted:#93a4a1; --line:#2a3836;
+  --accent:#2bb9c1; --accent-fg:#06201f;
+  --ok:#4fd286; --ok-bg:#143726; --dp:#ff7a6e; --dp-bg:#3e1a17; --nl:#f1b84b; --nl-bg:#3a2c0f; --pf:#8eacff; --pf-bg:#1b2645;
+  --pending:#22302e; --pending-fg:#b9c7c4; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0e1514; --panel:#16201f; --fg:#e7efed; --muted:#93a4a1; --line:#2a3836;
+  --accent:#2bb9c1; --accent-fg:#06201f;
+  --ok:#4fd286; --ok-bg:#143726; --dp:#ff7a6e; --dp-bg:#3e1a17; --nl:#f1b84b; --nl-bg:#3a2c0f; --pf:#8eacff; --pf-bg:#1b2645;
+  --pending:#22302e; --pending-fg:#b9c7c4; color-scheme:dark}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{background:var(--bg);color:var(--fg);font-family:var(--f-body);font-size:15px;line-height:1.45;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+h1,h2,h3{font-family:var(--f-display);margin:0;text-wrap:balance}
+.wrap{max-width:720px;margin:0 auto;padding-block:16px 24px}
+.muted{color:var(--muted)}
+.small{font-size:13px}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:10px 14px;min-height:44px}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+button.primary{background:var(--accent);color:var(--accent-fg);border-color:var(--accent);font-weight:600}
+button:disabled{opacity:.45;cursor:default}
+select,input[type=text],input[type=number]{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px;width:100%;min-width:0}
+label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted);min-width:0}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+@media (max-width:420px){.grid3{grid-template-columns:1fr 1fr}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.stack{display:flex;flex-direction:column;gap:14px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.eyebrow{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.guess{font-size:12px;color:var(--nl);font-weight:600}
+.note{font-size:13px;border-left:3px solid var(--nl);padding:6px 10px;background:var(--nl-bg);border-radius:4px}
+.brand{display:flex;align-items:baseline;gap:10px;justify-content:space-between}
+.brand h1{font-size:26px}
+/* run screen */
+#run{display:flex;flex-direction:column;min-height:100%}
+.runhead{position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg);z-index:5;padding-block:10px 8px;display:flex;flex-direction:column;gap:6px}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}
+.trayline{display:flex;align-items:flex-end;justify-content:space-between;gap:10px}
+.trayno{font-family:var(--f-display);font-weight:700;font-size:54px;line-height:1}
+.trayno small{font-size:18px;color:var(--muted);font-weight:500;margin-left:6px}
+.bar{height:6px;background:var(--pending);border-radius:3px;overflow:hidden}
+.bar>i{display:block;height:100%;background:var(--accent);width:0}
+.counts{display:flex;gap:6px;flex-wrap:wrap}
+.pill{font-family:var(--f-num);font-size:13px;font-weight:700;border-radius:999px;padding:3px 10px;font-variant-numeric:tabular-nums}
+.p-ok{background:var(--ok-bg);color:var(--ok)} .p-dp{background:var(--dp-bg);color:var(--dp)} .p-nl{background:var(--nl-bg);color:var(--nl)} .p-pf{background:var(--pf-bg);color:var(--pf)} .p-pe{background:var(--pending);color:var(--pending-fg)}
+.chips{display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:8px}
+.chip{font-family:var(--f-num);font-weight:700;font-size:20px;border-radius:10px;padding:10px 0;text-align:center;border:2px solid transparent;background:var(--pending);color:var(--pending-fg);min-height:54px;position:relative;font-variant-numeric:tabular-nums}
+.chip.ok{background:var(--ok-bg);color:var(--ok);border-color:var(--ok)}
+.chip.dp{background:var(--dp-bg);color:var(--dp);border-color:var(--dp)}
+.chip.nl{background:var(--nl-bg);color:var(--nl);border-color:var(--nl)}
+.chip.pf{background:var(--pf-bg);color:var(--pf);border-color:var(--pf);border-style:dashed}
+.chip .tag{position:absolute;top:2px;right:5px;font-size:9px;font-family:var(--f-body);letter-spacing:.04em}
+.chip.flash{animation:flash .5s}
+@keyframes flash{from{transform:scale(1.12)}to{transform:scale(1)}}
+@media (prefers-reduced-motion:reduce){.chip.flash{animation:none}}
+.chip.sug{outline:3px dashed var(--accent);outline-offset:-3px}
+.sugbox{border:2px dashed var(--accent);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;background:var(--panel)}
+.sugbox .row{gap:8px}
+.heard{font-family:var(--f-num);font-size:15px;min-height:24px;color:var(--muted);overflow-wrap:anywhere}
+.heard b{color:var(--fg)}
+.prev{font-size:14px;border-radius:10px;padding:8px 12px;background:var(--panel);border:1px solid var(--line)}
+.prev.bad{border-color:var(--dp)}
+.controls{position:sticky;bottom:0;background:var(--bg);padding-block:10px calc(10px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:8px;margin-top:auto;border-top:1px solid var(--line)}
+.ctrlrow{display:grid;grid-template-columns:1fr 1.4fr 1fr;gap:8px}
+.mic{font-weight:700;font-size:17px;background:var(--panel);border:2px solid var(--accent);color:var(--accent);min-height:60px}
+.mic.on{background:var(--accent);color:var(--accent-fg)}
+.mic.on::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--accent-fg);margin-right:8px;animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:.25}}
+.big{min-height:60px;font-weight:700;font-size:17px}
+.typerow{display:grid;grid-template-columns:1fr auto;gap:8px}
+.typerow input{font-family:var(--f-num);font-size:17px}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(150px + env(safe-area-inset-bottom,0px));background:var(--fg);color:var(--bg);padding:8px 14px;border-radius:10px;font-size:14px;z-index:20;max-width:90%;text-align:center}
+.tbl{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+.tbl td,.tbl th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left}
+.tblwrap{overflow-x:auto}
+.cmd{font-family:var(--f-num);font-size:13px;background:var(--pending);border-radius:6px;padding:1px 6px}
+details summary{cursor:pointer;font-weight:600}
+.legend{display:flex;gap:6px;flex-wrap:wrap}
+</style>
+
+</head><body>
+<div id="setup" class="wrap stack">
+  <div class="brand">
+    <h1>POP Tray Check</h1>
+    <span class="eyebrow">Cabinet walk</span>
+  </div>
+  <p class="muted" style="margin:0">Load the patching list, pick the POP, then say the positions you see in each tray. Spoken and listed is <b>OK</b>, listed but not spoken is <b>DP</b>, spoken but not listed is <b>Patch found</b>.</p>
+
+  <section class="panel">
+    <div class="eyebrow">1 · Patching list</div>
+    <div class="row">
+      <label class="f" style="flex:1">Excel file (.xlsx)
+        <input type="file" id="file" accept=".xlsx,.xlsm,.xls,.csv">
+      </label>
+      <button id="demoBtn" type="button">Try example list</button>
+    </div>
+    <div id="fileInfo" class="small muted"></div>
+  </section>
+
+  <section class="panel" id="mapPanel" hidden>
+    <div class="eyebrow">2 · Columns</div>
+    <div id="mapNote" class="note" hidden></div>
+    <div class="grid2">
+      <label class="f">Sheet<select id="sheetSel"></select></label>
+      <label class="f">Header row<input type="number" id="hdrRow" min="1"></label>
+    </div>
+    <div class="grid3" id="colSelects"></div>
+  </section>
+
+  <section class="panel" id="popPanel" hidden>
+    <div class="eyebrow">3 · POP</div>
+    <div class="grid2">
+      <label class="f">POP<select id="popSel"></select></label>
+      <label class="f">Cabinet<select id="cabSel"></select></label>
+      <label class="f">First tray<input type="number" id="trayFrom" value="5"></label>
+      <label class="f">Last tray<input type="number" id="trayTo" value="40"></label>
+    </div>
+    <details>
+      <summary>Words, language and read-back</summary>
+      <div class="stack" style="margin-top:10px">
+        <div class="grid2">
+          <label class="f">Speech language<select id="lang"><option value="nl">Nederlands</option><option value="en">English</option></select></label>
+          <label class="f">Read back after each tray<select id="readback"><option value="ex">Only problems</option><option value="all">Problems + next tray</option><option value="off">Silent</option></select></label>
+        </div>
+        <div class="typerow">
+          <label class="f">Voice<select id="voiceSel"><option value="auto">Best available</option></select></label>
+          <button type="button" id="voiceTest" style="align-self:end">Hear it</button>
+        </div>
+        <div class="grid2">
+          <label class="f">Speaking speed<select id="rate"><option value="1">Normal</option><option value="1.15" selected>A bit faster</option><option value="1.3">Fast</option></select></label>
+        </div>
+        <p class="small muted" style="margin:0" id="voiceNote"></p>
+        <div class="grid2">
+          <label class="f">Comment for OK<input type="text" id="wOK" value="OK"></label>
+          <label class="f">Comment for DP<input type="text" id="wDP" value="DP"></label>
+          <label class="f">Comment for no label<input type="text" id="wNL" value="NL"></label>
+          <label class="f">Comment for patch found<input type="text" id="wPF" value="Patch Found"></label>
+        </div>
+      </div>
+    </details>
+    <div id="popInfo" class="small muted"></div>
+    <button class="primary big" id="startBtn" type="button">Start at tray 5</button>
+  </section>
+
+  <section class="panel">
+    <div class="eyebrow">What to say</div>
+    <table class="tbl"><tbody>
+      <tr><td><span class="cmd">3 5 7 17</span></td><td>These positions have a patch</td></tr>
+      <tr><td><span class="cmd">1 tot 24</span> / <span class="cmd">1 to 24</span></td><td>A whole range</td></tr>
+      <tr><td><span class="cmd">alles</span> / <span class="cmd">all</span></td><td>Every listed position is there</td></tr>
+      <tr><td><span class="cmd">alles behalve 5 9</span></td><td>All there except 5 and 9 (they become DP)</td></tr>
+      <tr><td><span class="cmd">17 geen label</span></td><td>Patch on 17 but no UTAC label (NL)</td></tr>
+      <tr><td><span class="cmd">niet 12</span></td><td>Take 12 back out</td></tr>
+      <tr><td><span class="cmd">volgende</span> / <span class="cmd">next</span></td><td>Close this tray and go to the next</td></tr>
+      <tr><td><span class="cmd">terug</span> / <span class="cmd">undo</span></td><td>Undo the last thing you said</td></tr>
+      <tr><td><span class="cmd">herhaal</span> / <span class="cmd">repeat</span></td><td>Read the last result again</td></tr>
+      <tr><td><span class="cmd">lade 12</span> / <span class="cmd">tray 12</span></td><td>Jump to tray 12</td></tr>
+    </tbody></table>
+    <p class="small muted" style="margin:0">You can tap a position to cycle it OK → no label → not seen. If the app's microphone is not available on your phone, tap the text box and use the microphone on your phone keyboard. It understands the same words.</p>
+  </section>
+</div>
+
+<div id="run" hidden>
+  <div class="wrap" style="display:flex;flex-direction:column;gap:12px;flex:1;width:100%;padding-block:0">
+    <div class="runhead">
+      <div class="row" style="justify-content:space-between">
+        <div class="row" style="gap:8px;min-width:0"><button type="button" id="backSetup" style="min-height:34px;padding:4px 10px" class="small" aria-label="Back to setup">← Back</button><span class="eyebrow" id="runPop">POP</span></div>
+        <div class="row" style="gap:6px">
+          <button type="button" id="muteBtn" style="min-height:34px;padding:4px 10px" class="small">Sound on</button>
+          <button type="button" id="toSummary" style="min-height:34px;padding:4px 10px" class="small">Finish</button>
+        </div>
+      </div>
+      <div class="trayline">
+        <div class="trayno"><span id="trayLabel">Tray</span> <span id="trayNo">5</span><small id="trayOf"></small></div>
+        <div class="counts" id="counts"></div>
+      </div>
+      <div class="bar"><i id="barFill"></i></div>
+    </div>
+    <div id="prevBox" class="prev" hidden></div>
+    <div class="chips" id="chips"></div>
+    <div id="emptyTray" class="small muted" hidden>No patches listed for this tray. Say any position you see (it becomes Patch found) or say “next”.</div>
+    <div class="sugbox" id="sugBox" hidden>
+      <div id="sugText" class="small"></div>
+      <div class="row"><button type="button" class="primary" id="sugOk">Klopt, overnemen</button><button type="button" id="sugNo">Weg</button></div>
+    </div>
+    <div class="heard" id="heard"></div>
+    <input type="file" id="photoIn" accept="image/*" capture="environment" hidden>
+    <input type="file" id="utacPhotoIn" accept="image/*" capture="environment" hidden>
+    <div class="controls">
+      <div class="typerow">
+        <input type="text" id="typeIn" inputmode="text" autocomplete="off" placeholder="Type or dictate: 3 5 7 17 geen label">
+        <div class="row" style="gap:8px;flex-wrap:nowrap"><button type="button" id="photoBtn" hidden aria-label="Photo of this tray">📷</button><button type="button" id="typeGo">Add</button></div>
+      </div>
+      <div class="ctrlrow">
+        <button type="button" id="undoBtn" class="big">Undo</button>
+        <button type="button" id="micBtn" class="mic">Start listening</button>
+        <button type="button" id="nextBtn" class="big primary">Next →</button>
+      </div>
+      <div class="row" style="justify-content:space-between;gap:8px"><button type="button" id="prevBtn" class="small" style="min-height:38px">← Previous tray</button><div id="micHint" class="small muted" style="flex:1;min-width:0;text-align:right"></div></div>
+    </div>
+  </div>
+</div>
+
+<div id="summary" class="wrap stack" hidden>
+  <div class="brand"><h1 id="sumTitle">Result</h1><button type="button" id="backRun">Back to trays</button></div>
+  <div class="counts" id="sumCounts"></div>
+  <section class="panel" id="pfPanel">
+    <div class="eyebrow">Patches found: fill in the UTAC</div>
+    <div id="pfList" class="stack"></div>
+  </section>
+  <section class="panel">
+    <div class="eyebrow">Per tray</div>
+    <div class="tblwrap"><table class="tbl" id="sumTable"></table></div>
+  </section>
+  <section class="panel">
+    <div class="eyebrow">Export</div>
+    <p class="small muted" style="margin:0">Saves the original workbook with the comments filled in for every POP you checked from this file. Patch-found rows are inserted under the last position of their tray.</p>
+    <div class="row">
+      <button type="button" class="primary big" id="exportBtn">Save Excel</button>
+      <button type="button" id="copyBtn">Copy comments</button>
+      <button type="button" id="newPopBtn">Next POP</button>
+    </div>
+    <div id="exportMsg" class="small muted"></div>
+    <textarea id="copyArea" hidden style="width:100%;height:120px;font-family:var(--f-num);background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:10px"></textarea>
+  </section>
+</div>
+<div id="toast" class="toast" hidden></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const LS={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+
+/* ---------- state ---------- */
+const S={fileName:"",buf:null,wb:null,sheet:"",hdr:0,cols:{},aoa:[],off:{r:0,c:0},isDemo:false};
+let R={};            // results: R[popKey][tray] = {said:[], nl:[], found:[{pos,utac,nl}], done:false}
+let plan=null;       // {popKey, trays:[{tray, items:[{r,pos,utac}], listed:Set}]}
+let cur=0;
+let history=[];
+let lastReadback="";
+let muted=false;
+
+const FIELDS=[
+  {k:"pop",label:"POP",re:/^pop$|^pop ?(name|naam|id|code)$|^site$|^locatie$|^location$/i},
+  {k:"cab",label:"Cabinet",re:/cabinet|kast|rack/i},
+  {k:"tray",label:"Tray",re:/tray|lade|cassette|splice/i},
+  {k:"pos",label:"Position",re:/^pos|position|positie|poort|port/i},
+  {k:"utac",label:"UTAC",re:/utac/i},
+  {k:"cmt",label:"Comments",re:/comment|opmerk|remark|commentaar|check ?result/i},
+];
+const col=XLSX.utils.encode_col;
+
+/* ---------- file loading ---------- */
+$("file").addEventListener("change",async e=>{
+  const f=e.target.files[0]; if(!f) return;
+  const buf=await f.arrayBuffer();
+  loadBuffer(buf,f.name,false);
+  idbPut({name:f.name,buf});
+});
+$("demoBtn").addEventListener("click",()=>{const buf=makeDemo();loadBuffer(buf,"Example fieldcheck (not real data).xlsx",true)});
+
+function loadBuffer(buf,name,isDemo){
+  let wb;
+  try{ wb=XLSX.read(buf,{type:"array",cellStyles:true}); }
+  catch(err){
+    const head=new TextDecoder().decode(new Uint8Array(buf.slice(0,16)));
+    $("fileInfo").textContent=head.startsWith("MSMAMARPCRYPT")
+      ? "This file is locked by your company's Intune protection, so the browser can't read it. Open it in Excel on your work laptop and use Save As to a normal .xlsx, then load that copy."
+      : "Couldn't read this file. Save it as a normal .xlsx and try again.";
+    return;
+  }
+  Object.assign(S,{fileName:name,buf,wb,isDemo});
+  const saved=LS.get("popctl:"+name);
+  R=(saved&&saved.R)||{};
+  // choose sheet with best header score
+  let best={score:-1};
+  for(const sn of wb.SheetNames){const d=detect(wb.Sheets[sn]); if(d.score>best.score) best={...d,sheet:sn};}
+  if(saved&&saved.map&&wb.SheetNames.includes(saved.map.sheet)){best.sheet=saved.map.sheet;}
+  $("sheetSel").innerHTML=wb.SheetNames.map(s=>`<option>${esc(s)}</option>`).join("");
+  $("sheetSel").value=best.sheet;
+  selectSheet(best.sheet, saved&&saved.map&&saved.map.sheet===best.sheet?saved.map:null);
+  $("fileInfo").textContent=`${name} · ${wb.SheetNames.length} sheet${wb.SheetNames.length>1?"s":""}`+(isDemo?" · example data, not your real list":"");
+  $("mapPanel").hidden=false; $("popPanel").hidden=false;
+  if(saved&&saved.setup) applySetup(saved.setup);
+}
+
+function sheetAoa(ws){
+  const ref=ws["!ref"]; if(!ref) return {aoa:[],off:{r:0,c:0}};
+  const rg=XLSX.utils.decode_range(ref);
+  return {aoa:XLSX.utils.sheet_to_json(ws,{header:1,raw:false,defval:"",blankrows:true}),off:{r:rg.s.r,c:rg.s.c}};
+}
+function detect(ws){
+  const {aoa}=sheetAoa(ws); let best={score:0,hdr:0,cols:{}};
+  for(let i=0;i<Math.min(40,aoa.length);i++){
+    const row=aoa[i]; const cols={}; let score=0;
+    FIELDS.forEach(F=>{const j=row.findIndex(v=>F.re.test(String(v).trim())); if(j>=0){cols[F.k]=j;score++;}});
+    if(score>best.score) best={score,hdr:i,cols};
+  }
+  return best;
+}
+function selectSheet(sn,savedMap){
+  S.sheet=sn; const ws=S.wb.Sheets[sn]; const {aoa,off}=sheetAoa(ws); S.aoa=aoa; S.off=off;
+  const d=detect(ws);
+  S.hdr=savedMap?savedMap.hdr:d.hdr; S.cols=savedMap?{...savedMap.cols}:{...d.cols};
+  const guessed=[];
+  if(!savedMap){
+    if(S.cols.cmt==null){
+      const ha=XLSX.utils.decode_col("HA")-off.c;
+      const width=Math.max(...aoa.slice(0,50).map(r=>r.length),0);
+      if(ha<width){S.cols.cmt=ha;guessed.push("Comments = column HA")} else {S.cols.cmt=-2;guessed.push("Comments = new column at the end")}
+    }
+    FIELDS.forEach(F=>{if(S.cols[F.k]==null){S.cols[F.k]=-1; if(F.k!=="cmt") guessed.push(F.label+" not found")}});
+  }
+  $("hdrRow").value=S.off.r+S.hdr+1;
+  renderColSelects();
+  const n=$("mapNote");
+  if(guessed.length){n.hidden=false;n.textContent="Check these columns: "+guessed.join(", ")+".";} else n.hidden=true;
+  refreshPops();
+}
+$("sheetSel").addEventListener("change",e=>selectSheet(e.target.value,null));
+$("hdrRow").addEventListener("change",e=>{S.hdr=Math.max(0,(+e.target.value||1)-1-S.off.r);renderColSelects();refreshPops();saveAll()});
+
+function renderColSelects(){
+  const hdr=S.aoa[S.hdr]||[]; const width=Math.max(hdr.length,...S.aoa.slice(S.hdr,S.hdr+30).map(r=>r.length));
+  const opts=[];for(let j=0;j<width;j++) opts.push(`<option value="${j}">${col(j+S.off.c)} · ${esc(String(hdr[j]||"").slice(0,28))}</option>`);
+  $("colSelects").innerHTML=FIELDS.map(F=>`<label class="f">${F.label}<select data-k="${F.k}">
+    <option value="-1">— none —</option>${F.k==="cmt"?'<option value="-2">New column at the end</option>':""}${opts.join("")}</select></label>`).join("");
+  $("colSelects").querySelectorAll("select").forEach(sel=>{sel.value=String(S.cols[sel.dataset.k]);
+    sel.addEventListener("change",()=>{S.cols[sel.dataset.k]=+sel.value;refreshPops();saveAll()})});
+}
+const cell=(row,k)=>{const j=S.cols[k];return j>=0?String((S.aoa[row]||[])[j]??"").trim():""};
+const num=v=>{const m=String(v).match(/\d+/);return m?parseInt(m[0],10):NaN};
+function dataRows(){const out=[];for(let i=S.hdr+1;i<S.aoa.length;i++){if(!isNaN(num(cell(i,"tray")))&&!isNaN(num(cell(i,"pos")))) out.push(i)}return out}
+
+function refreshPops(){
+  const rows=dataRows(); const pops=new Map(), cabs=new Map();
+  rows.forEach(i=>{const p=cell(i,"pop")||"(all)";pops.set(p,(pops.get(p)||0)+1);const c=cell(i,"cab");if(c)cabs.set(c,(cabs.get(c)||0)+1)});
+  const prevPop=$("popSel").value, prevCab=$("cabSel").value;
+  $("popSel").innerHTML=[...pops].sort((a,b)=>a[0].localeCompare(b[0])).map(([p,n])=>`<option value="${esc(p)}">${esc(p)} (${n})</option>`).join("");
+  $("cabSel").innerHTML=`<option value="*">All cabinets</option>`+[...cabs].sort().map(([c,n])=>`<option value="${esc(c)}">${esc(c)} (${n})</option>`).join("");
+  if(prevPop&&pops.has(prevPop)) $("popSel").value=prevPop;
+  if(prevCab&&(cabs.has(prevCab)||prevCab==="*")) $("cabSel").value=prevCab; else if(cabs.has("101")) $("cabSel").value="101";
+  popInfo();
+}
+["popSel","cabSel","trayFrom","trayTo"].forEach(id=>$(id).addEventListener("change",()=>{popInfo();saveAll()}));
+["rate","lang","readback","wOK","wDP","wNL","wPF"].forEach(id=>$(id).addEventListener("change",saveAll));
+function popInfo(){
+  const p=buildPlan(); if(!p){$("popInfo").textContent="No rows with a tray and position number. Check the columns above.";$("startBtn").disabled=true;return}
+  $("startBtn").disabled=false;
+  const listed=p.trays.reduce((a,t)=>a+t.items.length,0);
+  const res=R[p.popKey]||{}; const done=p.trays.filter(t=>res[t.tray]&&res[t.tray].done).length;
+  const had=p.trays.reduce((a,t)=>a+t.items.filter(it=>cell(it.r,"cmt")).length,0);
+  $("popInfo").textContent=(had?`${had} rows already have a comment; trays you check get new ones. `:"")+`${listed} listed positions over ${p.trays.length} trays (${p.trays[0].tray}–${p.trays[p.trays.length-1].tray}).`+(done?` ${done} trays already checked; you'll continue where you left off.`:"");
+  const first=p.trays.findIndex(t=>!(res[t.tray]&&res[t.tray].done));
+  $("startBtn").textContent=done&&first>=0?`Continue at tray ${p.trays[first].tray}`:`Start at tray ${p.trays[0].tray}`;
+}
+function setup(){return{pop:$("popSel").value,cab:$("cabSel").value,from:+$("trayFrom").value,to:+$("trayTo").value,lang:$("lang").value,readback:$("readback").value,
+  w:{ok:$("wOK").value,dp:$("wDP").value,nl:$("wNL").value,pf:$("wPF").value}}}
+function applySetup(s){
+  if(!s) return; const set=(id,v)=>{if(v!=null&&v!==undefined) $(id).value=v};
+  ["lang","readback"].forEach(k=>set(k,s[k]));set("trayFrom",s.from);set("trayTo",s.to);
+  if(s.w){set("wOK",s.w.ok);set("wDP",s.w.dp);set("wNL",s.w.nl);set("wPF",s.w.pf)}
+  if([...$("popSel").options].some(o=>o.value===s.pop)) $("popSel").value=s.pop;
+  if([...$("cabSel").options].some(o=>o.value===s.cab)) $("cabSel").value=s.cab;
+  popInfo();
+}
+function saveAll(){ if(!S.fileName) return; LS.set("popctl:"+S.fileName,{R,setup:setup(),map:{sheet:S.sheet,hdr:S.hdr,cols:S.cols}}); }
+
+function buildPlan(){
+  const s=setup(); if(!S.wb) return null;
+  const rows=dataRows().filter(i=>(cell(i,"pop")||"(all)")===s.pop&&(s.cab==="*"||cell(i,"cab")===s.cab));
+  const by=new Map();
+  rows.forEach(i=>{const t=num(cell(i,"tray"));if(!by.has(t))by.set(t,[]);by.get(t).push({r:i,pos:num(cell(i,"pos")),utac:cell(i,"utac")})});
+  const from=isNaN(s.from)?5:s.from,to=isNaN(s.to)?40:s.to;
+  const trays=new Set([...by.keys()].filter(t=>t>=Math.min(from,to)&&t<=Math.max(from,to)));
+  for(let t=Math.min(from,to);t<=Math.max(from,to);t++) trays.add(t);
+  let list=[...trays].sort((a,b)=>a-b); if(from>to) list.reverse();
+  if(!rows.length) return null;
+  const maxPos=Math.max(96,...rows.map(i=>num(cell(i,"pos"))));
+  return {popKey:s.pop+"|"+s.cab,popLabel:s.pop,cab:s.cab,maxPos,lastRow:Math.max(...rows),
+    trays:list.map(t=>{const items=(by.get(t)||[]).sort((a,b)=>a.pos-b.pos);return{tray:t,items,listed:new Set(items.map(x=>x.pos))}})};
+}
+
+/* ---------- run ---------- */
+$("startBtn").addEventListener("click",()=>{
+  plan=buildPlan(); if(!plan) return;
+  R[plan.popKey]=R[plan.popKey]||{};
+  const res=R[plan.popKey]; cur=plan.trays.findIndex(t=>!(res[t.tray]&&res[t.tray].done)); if(cur<0) cur=0;
+  history=[]; saveAll(); show("run"); renderRun(); requestWake();
+  if(dict&&!muted) deviceSpeak(L().trayIntro(plan.trays[cur])); else speak(L().trayIntro(plan.trays[cur]));
+  startMic(); // same click: the dictation consent prompt is allowed here
+});
+function show(id){["setup","run","summary"].forEach(x=>$(x).hidden=x!==id);window.scrollTo(0,0)}
+function T(){return plan.trays[cur]}
+function res(t){const r=R[plan.popKey];if(!r[t])r[t]={said:[],nl:[],found:[],done:false};return r[t]}
+function statusOf(tr,pos){
+  const r=res(tr.tray); const said=r.said.includes(pos);
+  if(said&&r.nl.includes(pos)) return "nl"; if(said) return "ok"; return r.done?"dp":"pe";
+}
+function trayStats(tr){const r=res(tr.tray);const c={ok:0,dp:0,nl:0,pf:r.found.length,pe:0};tr.items.forEach(it=>c[statusOf(tr,it.pos)]++);return c}
+
+function renderRun(flashPos){
+  const tr=T(), r=res(tr.tray), c=trayStats(tr);
+  if(sug&&sug.tray!==tr.tray){ sug=null; } $("sugBox").hidden=!(sug&&sug.tray===tr.tray);
+  $("runPop").textContent=`${plan.popLabel}${plan.cab!=="*"?" · cabinet "+plan.cab:""}`;
+  $("trayLabel").textContent=$("lang").value==="nl"?"Lade":"Tray";
+  $("trayNo").textContent=tr.tray;
+  $("trayOf").textContent=`${cur+1}/${plan.trays.length}`;
+  $("barFill").style.width=(100*plan.trays.filter(t=>res(t.tray).done).length/plan.trays.length)+"%";
+  $("counts").innerHTML=(c.ok?`<span class="pill p-ok">OK ${c.ok}</span>`:"")+(c.nl?`<span class="pill p-nl">NL ${c.nl}</span>`:"")+
+    (c.pf?`<span class="pill p-pf">PF ${c.pf}</span>`:"")+(c.dp?`<span class="pill p-dp">DP ${c.dp}</span>`:"")+(c.pe?`<span class="pill p-pe">open ${c.pe}</span>`:"");
+  const chips=tr.items.map(it=>{const st=statusOf(tr,it.pos);return `<button type="button" class="chip ${st==="pe"?"":st}${sug&&sug.tray===tr.tray&&sug.patched.includes(it.pos)&&st==="pe"?" sug":""}${flashPos&&flashPos.includes(it.pos)?" flash":""}" data-pos="${it.pos}" aria-label="Position ${it.pos} ${st}">${it.pos}${st==="nl"?'<span class="tag">NL</span>':st==="dp"?'<span class="tag">DP</span>':""}</button>`});
+  r.found.forEach(f=>chips.push(`<button type="button" class="chip pf${flashPos&&flashPos.includes(f.pos)?" flash":""}" data-pf="${f.pos}" aria-label="Patch found ${f.pos}">${f.pos}<span class="tag">${f.nl?"PF·NL":"PF"}</span></button>`));
+  $("chips").innerHTML=chips.join("");
+  $("emptyTray").hidden=tr.items.length>0;
+  $("nextBtn").textContent=cur===plan.trays.length-1?"Finish →":"Next →";
+}
+$("chips").addEventListener("click",e=>{
+  const b=e.target.closest(".chip"); if(!b) return; const tr=T(), r=res(tr.tray);
+  snapshot();
+  if(b.dataset.pf){const p=+b.dataset.pf;r.found=r.found.filter(f=>f.pos!==p);}
+  else{const p=+b.dataset.pos;const st=statusOf(tr,p);
+    if(st==="ok"){r.nl.push(p)} else if(st==="nl"){r.said=r.said.filter(x=>x!==p);r.nl=r.nl.filter(x=>x!==p)} else {r.said.push(p)}}
+  saveAll(); renderRun();
+});
+
+function snapshot(){history.push({cur,tray:T().tray,state:JSON.parse(JSON.stringify(res(T().tray)))}); if(history.length>200) history.shift();}
+function undo(){
+  const h=history.pop(); if(!h){toast(L().nothingUndo);return}
+  R[plan.popKey][h.tray]=h.state; cur=h.cur; saveAll(); renderRun(); toast(L().undone);
+}
+
+function closeTray(){
+  const tr=T(), r=res(tr.tray); snapshot(); r.done=true; saveAll();
+  const dp=tr.items.filter(it=>!r.said.includes(it.pos)).map(it=>it.pos);
+  const nl=tr.items.filter(it=>r.said.includes(it.pos)&&r.nl.includes(it.pos)).map(it=>it.pos);
+  const pf=r.found.map(f=>f.pos);
+  const bad=dp.length||pf.length||nl.length;
+  $("prevBox").hidden=false; $("prevBox").className="prev"+(bad?" bad":"");
+  $("prevBox").innerHTML=`<b>${L().tray} ${tr.tray}</b>: `+(bad?[dp.length?`<span class="pill p-dp">DP ${dp.join(", ")}</span>`:"",nl.length?`<span class="pill p-nl">NL ${nl.join(", ")}</span>`:"",pf.length?`<span class="pill p-pf">PF ${pf.join(", ")}</span>`:""].join(" "):`<span class="pill p-ok">${L().allOk}</span>`);
+  const last=cur>=plan.trays.length-1;
+  if(!last) cur++;
+  const rb=$("readback").value;
+  let say=L().result(tr.tray,dp,nl,pf);
+  if(rb==="all"&&!last) say+=" "+L().trayIntro(T());
+  if(last) say+=" "+L().done;
+  lastReadback=say;
+  if(rb!=="off"&&(bad||rb==="all"||last)) speak(say);
+  if(last){openSummary();return}
+  renderRun();
+}
+
+/* ---------- language ---------- */
+const LANGS={
+  nl:{tray:"Lade",allOk:"alles OK",nothingUndo:"Niets om ongedaan te maken",undone:"Ongedaan gemaakt",
+    result:(t,dp,nl,pf)=>{const p=[];if(dp.length)p.push("DP "+dp.join(", "));if(nl.length)p.push("geen label "+nl.join(", "));if(pf.length)p.push("patch gevonden "+pf.join(", "));return `Lade ${t}: ${p.length?p.join(". "):"alles OK"}.`},
+    trayIntro:tr=>`Lade ${tr.tray}, ${tr.items.length} posities.`,done:"Laatste lade klaar."},
+  en:{tray:"Tray",allOk:"all OK",nothingUndo:"Nothing to undo",undone:"Undone",
+    result:(t,dp,nl,pf)=>{const p=[];if(dp.length)p.push("DP "+dp.join(", "));if(nl.length)p.push("no label "+nl.join(", "));if(pf.length)p.push("patch found "+pf.join(", "));return `Tray ${t}: ${p.length?p.join(". "):"all OK"}.`},
+    trayIntro:tr=>`Tray ${tr.tray}, ${tr.items.length} positions.`,done:"Last tray done."}
+};
+const L=()=>LANGS[$("lang").value]||LANGS.nl;
+
+/* ---------- speech out ---------- */
+let speakingUntil=0, lastSpoken="", tts=null, ttsLangs=[];
+const NICE=/natural|neural|online|premium|enhanced|google|siri|wavenet|studio/i;
+function deviceVoices(){
+  const lang=$("lang").value; let vs=[]; try{vs=speechSynthesis.getVoices()}catch(e){}
+  const score=v=>(NICE.test(v.name)?10:0)+(/nl-BE|nl_BE/i.test(v.lang)&&lang==="nl"?2:0)+(v.localService?0:1);
+  return vs.filter(v=>v.lang&&v.lang.toLowerCase().replace("_","-").startsWith(lang)).sort((a,b)=>score(b)-score(a));
+}
+function fillVoices(){
+  const sel=$("voiceSel"), keep=sel.value||LS.get("popctl:voice")||"auto";
+  const dv=deviceVoices();
+  const claudeOk=tts&&($("lang").value==="en"||ttsLangs.includes("nl")); // only where the platform has a real Dutch voice
+  sel.innerHTML=`<option value="auto">Best available</option>`+(claudeOk?`<option value="claude">Claude voice (natural)</option>`:"")+
+    dv.map(v=>`<option value="dev:${esc(v.name)}">${esc(v.name)} · ${esc(v.lang)}</option>`).join("");
+  sel.value=[...sel.options].some(o=>o.value===keep)?keep:"auto";
+  $("voiceNote").textContent=(tts&&!claudeOk?"The Claude voice has no Dutch version here yet"+(ttsLangs.length?" (it offers: "+ttsLangs.join(", ")+")":"")+". ":"")+(claudeOk?"The Claude voice sounds the most natural, but it can't talk while the app's own microphone is listening. Then the best phone voice takes over. ":"")+
+    (dv.length?"":"Your phone has no Dutch voice installed. ")+"For a better phone voice: on iPhone go to Settings › Accessibility › Spoken Content › Voices › Dutch and download an Enhanced or Premium voice; on Android go to Settings › Text-to-speech and pick Google with the Dutch (Belgium) voice.";
+}
+try{ speechSynthesis.onvoiceschanged=fillVoices; }catch(e){}
+setTimeout(fillVoices,300);
+if(window.claude&&window.claude.use) window.claude.use("tts").then(t=>{ if(!t) return; tts=t;
+  t.onState(({state})=>{ speakingUntil= state==="idle"? Date.now()+1500 : Date.now()+60000; });
+  fillVoices();
+  Promise.resolve(t.languages?t.languages():[]).then(l=>{ttsLangs=(l||[]).map(x=>String(x).toLowerCase());fillVoices()}).catch(()=>{});
+}).catch(()=>{});
+$("voiceSel").addEventListener("change",()=>LS.set("popctl:voice",$("voiceSel").value));
+$("lang").addEventListener("change",fillVoices);
+$("voiceTest").addEventListener("click",()=>speak($("lang").value==="nl"?"Lade 7: DP 5 en 9. Patch gevonden 18.":"Tray 7: DP 5 and 9. Patch found 18."));
+function deviceSpeak(text){
+  const synth=window.speechSynthesis; if(!synth||typeof SpeechSynthesisUtterance==="undefined") return;
+  try{
+    synth.cancel(); const u=new SpeechSynthesisUtterance(text); u.lang=$("lang").value==="nl"?"nl-BE":"en-US"; u.rate=+$("rate").value||1.15;
+    const choice=$("voiceSel").value; const dv=deviceVoices();
+    const v=choice.startsWith("dev:")?dv.find(v=>"dev:"+v.name===choice):dv[0]; if(v){u.voice=v;u.lang=v.lang}
+    speakingUntil=Date.now()+60000; u.onend=u.onerror=()=>{speakingUntil=Date.now()+1500};
+    synth.speak(u);
+  }catch(e){}
+}
+function speak(text){
+  if(muted||!text) return; lastSpoken=text.toLowerCase();
+  const choice=$("voiceSel").value;
+  const listening=dict&&dictState!=="idle";
+  if(tts&&($("lang").value==="en"||ttsLangs.includes("nl"))&&(choice==="claude"||choice==="auto")&&!listening){
+    speakingUntil=Date.now()+60000;
+    tts.speak(text,{language:$("lang").value==="nl"?"nl":"en",rate:+$("rate").value||1.15}).catch(e=>{
+      if(!e||["busy","unavailable","not_granted","rate_limited","upstream_error"].includes(e.code)) deviceSpeak(text); else speakingUntil=Date.now()+1500;
+    });
+    return;
+  }
+  deviceSpeak(text);
+}
+$("muteBtn").addEventListener("click",()=>{muted=!muted;$("muteBtn").textContent=muted?"Sound off":"Sound on";if(muted){try{speechSynthesis.cancel()}catch(e){} if(tts) tts.stop().catch(()=>{});}});
+function isEcho(text){
+  if(Date.now()>speakingUntil) return false;
+  const t=text.toLowerCase(); return /lade|tray|posities|positions|gevonden|found|label|dp|ok/.test(t)||Date.now()<speakingUntil-50000;
+}
+
+/* ---------- parsing ---------- */
+const W={
+  nul:0,een:1,"één":1,twee:2,drie:3,vier:4,vijf:5,zes:6,zeven:7,acht:8,negen:9,tien:10,elf:11,twaalf:12,dertien:13,veertien:14,vijftien:15,zestien:16,zeventien:17,achttien:18,negentien:19,
+  twintig:20,dertig:30,veertig:40,vijftig:50,zestig:60,zeventig:70,tachtig:80,negentig:90,honderd:100,
+  zero:0,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12,thirteen:13,fourteen:14,fifteen:15,sixteen:16,seventeen:17,eighteen:18,nineteen:19,
+  twenty:20,thirty:30,forty:40,fifty:50,sixty:60,seventy:70,eighty:80,ninety:90,hundred:100
+};
+const TENS_EN=new Set(["twenty","thirty","forty","fifty","sixty","seventy","eighty","ninety"]);
+function wordNum(w){
+  if(w in W) return W[w];
+  let m=w.match(/^(een|één|twee|drie|vier|vijf|zes|zeven|acht|negen)(?:en|ën)(twintig|dertig|veertig|vijftig|zestig|zeventig|tachtig|negentig)$/);
+  if(m) return W[m[1]]+W[m[2]];
+  m=w.match(/^honderd(?:en)?(.+)$/); if(m){const r=wordNum(m[1]);if(r!=null)return 100+r}
+  return null;
+}
+const KW={
+  next:/^(volgende|next|klaar|done|verder)$/, undo:/^(terug|undo|ongedaan|fout|oeps|oops|wis|wissen)$/, repeat:/^(herhaal|herhalen|repeat|again)$/,
+  range:/^(tot|to|till|until|through|thru|tm|t\/m)$/, all:/^(alles|all|allemaal|alle)$/, except:/^(behalve|except|buiten)$/,
+  accept:/^(klopt|correct|accept|overnemen|akkoord)$/,
+  not:/^(niet|not|remove|weg|schrap|delete|geen)$/, tray:/^(lade|tray|cassette)$/, prev:/^(vorige|previous|back)$/
+};
+function splitDigits(s,maxPos,listed){
+  // split "2025" into [20,25] etc. Prefer fewest parts, then listed parts
+  const n=s.length, best=new Array(n+1).fill(null); best[0]={parts:[],score:0};
+  for(let i=0;i<n;i++){ if(!best[i]) continue;
+    for(let l=1;l<=3&&i+l<=n;l++){ const p=s.slice(i,i+l); if(p[0]==="0") continue; const v=+p; if(v<1||v>maxPos) continue;
+      const sc=best[i].score+(listed.has(v)?2:10); if(!best[i+l]||sc<best[i+l].score) best[i+l]={parts:best[i].parts.concat(v),score:sc}; } }
+  return best[n]?best[n].parts:[];
+}
+function tokenize(text){
+  let t=" "+text.toLowerCase().normalize("NFC")+" ";
+  t=t.replace(/(\d)\s*[-–]\s*(\d)/g,"$1 tot $2").replace(/[,.;:!?()"]/g," ").replace(/-/g," ");
+  t=t.replace(/\b(geen|no|zonder|without)\s+(labels?|etiket|label)\b/g," §nl ").replace(/\bn\s?l\b|\benel\b/g," §nl ");
+  t=t.replace(/\btot en met\b/g," tot ").replace(/\bt\/m\b/g," tot ");
+  return t.split(/\s+/).filter(Boolean);
+}
+function parse(text){
+  const tr=T(), maxPos=plan.maxPos, toks=tokenize(text), out=[]; let unknown=0;
+  for(let i=0;i<toks.length;i++){
+    const w=toks[i];
+    if(w==="§nl"){out.push({k:"nl"});continue}
+    if(/^\d+$/.test(w)&&out.length&&out[out.length-1].k==="tray"){out.push({k:"n",v:+w});continue}
+    if(/^\d+$/.test(w)){const v=+w; if(v>=1&&v<=maxPos&&w.length<3) out.push({k:"n",v}); else splitDigits(w,maxPos,tr.listed).forEach(v=>out.push({k:"n",v})); continue}
+    const wn=wordNum(w);
+    if(wn!=null){
+      if(TENS_EN.has(w)&&toks[i+1]&&W[toks[i+1]]!=null&&W[toks[i+1]]<10){out.push({k:"n",v:wn+W[toks[i+1]]});i++;continue}
+      out.push({k:"n",v:wn,een:w==="een"});continue}
+    let hit=false; for(const k in KW){ if(KW[k].test(w)){out.push({k});hit=true;break} }
+    if(!hit&&!/^(en|and|de|het|op|positie|positions?|nummer|number|patch|patches|ook|also|en)$/.test(w)) unknown++;
+  }
+  return out.filter(x=>!(x.een&&unknown>0));
+}
+
+function handleText(text,source){
+  if(!plan||$("run").hidden) return;
+  text=String(text||"").trim(); if(!text) return;
+  if(source==="voice"&&isEcho(text)) return;
+  const items=parse(text);
+  $("heard").innerHTML=`“${esc(text)}”`;
+  if(!items.length) return;
+  const has=k=>items.some(x=>x.k===k);
+  if(source==="live"&&["undo","repeat","prev","tray","next","accept"].some(has)) return;
+  if(has("undo")&&!items.some(x=>x.k==="n")){undo();return}
+  if(has("accept")&&!items.some(x=>x.k==="n")){acceptSug();return}
+  if(has("repeat")){speak(lastReadback||L().trayIntro(T()));return}
+  if(has("prev")&&!items.some(x=>x.k==="n")){if(cur>0){cur--;renderRun();speak(L().trayIntro(T()))}return}
+  const ti=items.findIndex(x=>x.k==="tray");
+  if(ti>=0&&items[ti+1]&&items[ti+1].k==="n"){
+    const idx=plan.trays.findIndex(t=>t.tray===items[ti+1].v);
+    if(idx>=0){cur=idx;renderRun();speak(L().trayIntro(T()));} else toast(`${L().tray} ${items[ti+1].v}?`);
+    return;
+  }
+  const tr=T(), r=res(tr.tray); if(source!=="live") snapshot();
+  const touched=[];
+  const add=p=>{ if(tr.listed.has(p)){ if(!r.said.includes(p)) r.said.push(p);} else if(!r.found.some(f=>f.pos===p)) r.found.push({pos:p,utac:"",nl:false}); touched.push(p); };
+  const remove=p=>{ r.said=r.said.filter(x=>x!==p); r.nl=r.nl.filter(x=>x!==p); r.found=r.found.filter(f=>f.pos!==p); };
+  const setNl=p=>{ if(p==null) return; if(tr.listed.has(p)){ if(!r.said.includes(p)) r.said.push(p); if(!r.nl.includes(p)) r.nl.push(p);} else { const f=r.found.find(f=>f.pos===p); if(f) f.nl=true; } };
+  let mode="add", lastNum=null;
+  if(has("all")){
+    const ex=has("except")?items.slice(items.findIndex(x=>x.k==="except")).filter(x=>x.k==="n").map(x=>x.v):[];
+    tr.items.forEach(it=>{ if(!ex.includes(it.pos)) add(it.pos); else remove(it.pos); });
+  } else {
+    for(let i=0;i<items.length;i++){
+      const x=items[i];
+      if(x.k==="not"){mode="remove";continue}
+      if(x.k==="nl"){ if(lastNum!=null) setNl(lastNum); else if(items[i+1]&&items[i+1].k==="n"){ add(items[i+1].v); setNl(items[i+1].v); lastNum=items[i+1].v; i++; } else if(r.said.length) setNl(r.said[r.said.length-1]); continue}
+      if(x.k==="n"){
+        if(items[i+1]&&items[i+1].k==="range"&&items[i+2]&&items[i+2].k==="n"){
+          const a=Math.min(x.v,items[i+2].v), b=Math.max(x.v,items[i+2].v);
+          for(let p=a;p<=b;p++){ if(mode==="remove") remove(p); else if(tr.listed.has(p)||tr.items.length===0) add(p); }
+          lastNum=b; i+=2; mode="add"; continue;
+        }
+        if(mode==="remove"){remove(x.v);mode="add";} else add(x.v);
+        lastNum=x.v; continue;
+      }
+    }
+  }
+  if(source!=="live"&&!touched.length&&!has("next")&&!items.some(x=>x.k==="nl"||x.k==="not")) history.pop();
+  saveAll(); renderRun(touched);
+  const newPf=touched.filter(p=>!tr.listed.has(p));
+  if(source==="live") return;
+  if(newPf.length) toast((L().tray==="Lade"?"Patch gevonden: ":"Patch found: ")+newPf.join(", "));
+  if(has("next")) closeTray();
+}
+let liveBase=null, liveT=0;
+function liveRestore(){ if(liveBase&&plan){ R[plan.popKey][liveBase.tray]=JSON.parse(JSON.stringify(liveBase.state)); } liveBase=null; }
+function liveApply(){
+  if(!plan||$("run").hidden) return; const v=$("typeIn").value; const tr=T();
+  if(liveBase&&liveBase.tray!==tr.tray) liveBase=null;
+  if(/\b(volgende|next|klaar|verder)\s*[.!]?\s*$/i.test(v.trim())){ commitTyped(); return; }
+  if(!liveBase){ if(!v.trim()) return; liveBase={tray:tr.tray,state:JSON.parse(JSON.stringify(res(tr.tray)))}; }
+  R[plan.popKey][liveBase.tray]=JSON.parse(JSON.stringify(liveBase.state));
+  if(v.trim()) handleText(v,"live"); else { saveAll(); renderRun(); }
+}
+function commitTyped(){ const v=$("typeIn").value; liveRestore(); $("typeIn").value=""; if(v.trim()) handleText(v,"typed"); }
+$("typeIn").addEventListener("input",()=>{ clearTimeout(liveT); liveT=setTimeout(liveApply,250); });
+$("typeGo").addEventListener("click",()=>{ clearTimeout(liveT); commitTyped(); });
+$("typeIn").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();$("typeGo").click()}});
+$("nextBtn").addEventListener("click",()=>{ clearTimeout(liveT); if($("typeIn").value.trim()) commitTyped(); else liveRestore(); closeTray(); });
+$("undoBtn").addEventListener("click",undo);
+$("prevBtn").addEventListener("click",()=>{ if(cur>0){ cur--; const r=res(T().tray); r.done=false; saveAll(); renderRun(); } });
+$("backSetup").addEventListener("click",()=>{ stopMic(); show("setup"); popInfo(); });
+
+/* ---------- speech in ---------- */
+let dict=null, dictState="idle", rec=null, recOn=false, wantMic=false;
+if(window.claude&&window.claude.use){
+  window.claude.use("dictation").then(d=>{ if(!d) return; dict=d;
+    d.onPartial(({text})=>{ if(text) $("heard").innerHTML=`<b>…</b> ${esc(text)}`; });
+    d.onFinal(({text})=>handleText(text,"voice"));
+    d.onState(({state,reason})=>{ dictState=state; micUi(state!=="idle");
+      if(state==="idle"&&reason&&reason!=="stopped"){ const m={hidden:"Listening stopped because the screen was off. Tap Start listening.",viewer_stopped:"Listening stopped.",not_granted:"Microphone not allowed. Use the keyboard mic in the text box.",unavailable:"Voice isn't available here. Use the keyboard mic in the text box.",time_limit:"Listening stops after 60 minutes. Tap Start listening.",rate_limited:"Microphone busy. Try again in a moment.",upstream_error:"Microphone problem. Tap Start listening."}; $("micHint").textContent=m[reason]||m.upstream_error; }
+    });
+    micHintDefault();
+  }).catch(()=>{});
+}
+function micHintDefault(){ $("micHint").textContent=dict?"Say the positions you see, then “volgende”/“next”.":(nativeRec()?"Say the positions you see, then “volgende”/“next”.":"No microphone here: tap the text box and use your keyboard’s mic."); }
+function nativeRec(){return window.SpeechRecognition||window.webkitSpeechRecognition||null}
+function micUi(on){ $("micBtn").classList.toggle("on",on); $("micBtn").textContent=on?"Listening":"Start listening"; }
+function startMic(){
+  wantMic=true;
+  const lang=$("lang").value;
+  if(dict){
+    dict.start({language:lang}).catch(err=>{
+      if(err&&err.code==="unavailable"){ dict.start().catch(e=>failMic(e)); } else failMic(err);
+    });
+    return;
+  }
+  const SR=nativeRec(); if(!SR){failMic({code:"unavailable"});return}
+  try{
+    rec=new SR(); rec.lang=lang==="nl"?"nl-NL":"en-US"; rec.continuous=true; rec.interimResults=true;
+    rec.onresult=e=>{ let interim=""; for(let i=e.resultIndex;i<e.results.length;i++){ const r=e.results[i]; if(r.isFinal) handleText(r[0].transcript,"voice"); else interim+=r[0].transcript; } if(interim) $("heard").innerHTML=`<b>…</b> ${esc(interim)}`; };
+    rec.onerror=e=>{ if(e.error==="not-allowed"||e.error==="service-not-allowed"){wantMic=false;failMic({code:"not_granted"})} };
+    rec.onend=()=>{ recOn=false; if(wantMic){ try{rec.start();recOn=true}catch(e){micUi(false)} } else micUi(false); };
+    rec.start(); recOn=true; micUi(true);
+  }catch(e){failMic({code:"unavailable"})}
+}
+function stopMic(){ wantMic=false; if(dict) dict.stop().catch(()=>{}); if(rec){try{rec.stop()}catch(e){}} micUi(false); }
+function failMic(err){
+  micUi(false); wantMic=false;
+  const c=err&&err.code;
+  $("micHint").textContent=c==="not_granted"?"Microphone not allowed. Tap the text box and use your keyboard’s mic instead."
+    :c==="dismissed"?"Tap Start listening again to allow the microphone."
+    :"Voice isn't available in this view. Tap the text box and use your keyboard’s mic, it works the same.";
+}
+$("micBtn").addEventListener("click",()=>{ const on=$("micBtn").classList.contains("on"); if(on) stopMic(); else {startMic();requestWake();} });
+
+let wake=null;
+async function requestWake(){ try{ if(navigator.wakeLock&&!wake){ wake=await navigator.wakeLock.request("screen"); wake.addEventListener("release",()=>wake=null);} }catch(e){} }
+document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible"&&!$("run").hidden) requestWake(); });
+
+/* ---------- photo assist ---------- */
+let sampler=null, imgOk=false, sug=null, utacTarget=null;
+if(window.claude&&window.claude.use) window.claude.use("sample").then(async smp=>{ if(!smp) return; sampler=smp;
+  const lim=await smp.limits().catch(()=>null); imgOk=!!(lim&&lim.images); $("photoBtn").hidden=!imgOk; }).catch(()=>{});
+function shrink(file,max){ return new Promise((ok,bad)=>{ const img=new Image(); const u=URL.createObjectURL(file);
+  img.onload=()=>{ const k=Math.min(1,max/Math.max(img.width,img.height)); const c=document.createElement("canvas"); c.width=Math.round(img.width*k); c.height=Math.round(img.height*k);
+    c.getContext("2d").drawImage(img,0,0,c.width,c.height); URL.revokeObjectURL(u); c.toBlob(b=>b?ok(b):bad(new Error("photo")),"image/jpeg",.85); };
+  img.onerror=()=>bad(new Error("photo")); img.src=u; }); }
+$("photoBtn").addEventListener("click",()=>{ $("photoIn").value=""; $("photoIn").click(); });
+$("photoIn").addEventListener("change",async e=>{
+  const f=e.target.files[0]; if(!f||!sampler) return; const tr=T();
+  $("sugBox").hidden=false; $("sugText").textContent="Reading the photo…"; $("sugOk").disabled=true;
+  try{
+    const blob=await shrink(f,2000);
+    const listed=tr.items.map(i=>i.pos);
+    const prompt=`This is a phone photo of one fiber optic ODF splice/patch tray (tray ${tr.tray}, PoP ${plan.popLabel}, cabinet ${plan.cab}). Each position is an adapter port with a printed number. A position is PATCHED when a connector/patch cord is plugged into its port. Cables may run across the tray and hide ports.
+The patching list expects patches on these positions: ${listed.join(", ")||"none"}.
+Look only at the photo. Report the positions you can SEE are patched, positions you can see are EMPTY, and positions you cannot read or see clearly. Do not guess: if a port is hidden by cables or blurry, put it in "unsure". Never copy the expected list without seeing it.
+Answer with JSON only: {"visible_from":number|null,"visible_to":number|null,"patched":[numbers],"empty":[numbers],"unsure":[numbers],"note":"short note in Dutch about photo quality"}`;
+    const r=await sampler.json(prompt,{images:[blob],modelTier:"complex"});
+    const nums=a=>Array.isArray(a)?a.map(Number).filter(n=>Number.isInteger(n)&&n>0&&n<=plan.maxPos):[];
+    sug={tray:tr.tray,patched:[...new Set(nums(r&&r.patched))].sort((a,b)=>a-b),empty:nums(r&&r.empty),unsure:nums(r&&r.unsure),note:String((r&&r.note)||"")};
+    showSug();
+  }catch(err){ $("sugText").textContent=err&&err.code==="not_granted"?"Photo reading is turned off for this page.":"Couldn't read the photo"+(err&&err.code?` (${err.code})`:"")+". Try again closer, or just say the numbers."; $("sugOk").disabled=true; }
+});
+function showSug(){
+  if(!sug||sug.tray!==T().tray){ $("sugBox").hidden=true; return; }
+  const tr=T(); const notListed=sug.patched.filter(p=>!tr.listed.has(p)); const missing=tr.items.map(i=>i.pos).filter(p=>!sug.patched.includes(p)&&!sug.unsure.includes(p));
+  $("sugBox").hidden=false; $("sugOk").disabled=!sug.patched.length;
+  $("sugText").innerHTML=`<b>Foto ziet patch op:</b> ${esc(sug.patched.join(" ")||"niets")}`+
+    (sug.unsure.length?`<br><b>Niet zeker:</b> ${esc(sug.unsure.join(" "))}`:"")+
+    (missing.length?`<br><span style="color:var(--dp)">Op de lijst maar niet gezien: ${esc(missing.join(" "))}</span>`:"")+
+    (notListed.length?`<br><span style="color:var(--pf)">Niet op de lijst: ${esc(notListed.join(" "))}</span>`:"")+
+    (sug.note?`<br><span class="muted">${esc(sug.note)}</span>`:"")+`<br><span class="muted">Check it, then say “klopt” or tap the button. Fix with numbers or “niet 12”.</span>`;
+  renderRun();
+}
+function acceptSug(){ if(!sug||sug.tray!==T().tray||!sug.patched.length) return; const s0=sug; sug=null; $("sugBox").hidden=true; handleText(s0.patched.join(" "),"typed"); }
+$("sugOk").addEventListener("click",acceptSug);
+$("sugNo").addEventListener("click",()=>{ sug=null; $("sugBox").hidden=true; renderRun(); });
+$("utacPhotoIn").addEventListener("change",async e=>{
+  const f=e.target.files[0]; const inp=utacTarget; if(!f||!sampler||!inp) return;
+  const before=inp.value; inp.value="Reading label…";
+  try{
+    const blob=await shrink(f,1600);
+    const r=await sampler.json(`Photo of a fiber patch cord label. Read the UTAC number on it: usually 18 digits, starting with ${utacPrefix()||"543"}. Answer JSON only: {"utac":"digits or empty if unreadable"}`,{images:[blob]});
+    const v=String((r&&r.utac)||"").replace(/\D/g,"");
+    inp.value=v||before; inp.dispatchEvent(new Event("input")); if(!v) toast("Couldn't read the label"); else if(v.length!==18) toast("Check this number: "+v.length+" digits");
+  }catch(err){ inp.value=before; toast("Couldn't read the label"); }
+});
+
+/* ---------- summary & export ---------- */
+$("toSummary").addEventListener("click",openSummary);
+$("backRun").addEventListener("click",()=>{show("run");renderRun()});
+$("newPopBtn").addEventListener("click",()=>{stopMic();show("setup");popInfo()});
+function openSummary(){
+  stopMic(); show("summary");
+  $("sumTitle").textContent=plan.popLabel;
+  const tot={ok:0,dp:0,nl:0,pf:0,pe:0}; const rows=[]; const pfs=[];
+  plan.trays.forEach(tr=>{const r=res(tr.tray);const c=trayStats(tr);Object.keys(tot).forEach(k=>tot[k]+=c[k]);
+    if(tr.items.length||r.found.length||r.done){
+      const dp=tr.items.filter(it=>statusOf(tr,it.pos)==="dp").map(it=>it.pos);
+      rows.push(`<tr><td><b>${tr.tray}</b></td><td>${r.done?"checked":"<span class='muted'>open</span>"}</td><td>${c.ok}</td><td>${dp.length?`<span class="pill p-dp">${dp.join(", ")}</span>`:""}</td><td>${c.nl||""}</td><td>${r.found.map(f=>f.pos).join(", ")}</td></tr>`);}
+    r.found.forEach(f=>pfs.push({tr,f}));
+  });
+  $("sumCounts").innerHTML=`<span class="pill p-ok">OK ${tot.ok}</span><span class="pill p-dp">DP ${tot.dp}</span><span class="pill p-nl">NL ${tot.nl}</span><span class="pill p-pf">Patch found ${tot.pf}</span>`+(tot.pe?`<span class="pill p-pe">not checked ${tot.pe}</span>`:"");
+  $("sumTable").innerHTML=`<thead><tr><th>Tray</th><th></th><th>OK</th><th>DP</th><th>NL</th><th>Found</th></tr></thead><tbody>${rows.join("")}</tbody>`;
+  $("pfPanel").hidden=!pfs.length;
+  $("pfList").innerHTML=pfs.map(({tr,f},i)=>`<div class="row"><span class="pill p-pf">${L().tray} ${tr.tray} · pos ${f.pos}${f.nl?" · NL":""}</span>
+    <input type="text" inputmode="numeric" id="utac${i}" data-tray="${tr.tray}" data-pos="${f.pos}" placeholder="UTAC number" value="${esc(f.utac||utacPrefix())}" style="flex:1;min-width:160px;font-family:var(--f-num)">${sampler&&imgOk?`<button type="button" class="utacScan" data-i="${i}" aria-label="Read UTAC from label photo">📷</button>`:""}</div>`).join("");
+  $("pfList").querySelectorAll(".utacScan").forEach(b=>b.addEventListener("click",()=>{utacTarget=$("utac"+b.dataset.i);$("utacPhotoIn").value="";$("utacPhotoIn").click()}));
+  $("pfList").querySelectorAll("input").forEach(inp=>inp.addEventListener("input",()=>{const f=res(+inp.dataset.tray).found.find(x=>x.pos===+inp.dataset.pos);if(f){const v=inp.value.replace(/\s+/g,"");f.utac=v===utacPrefix()?"":v;saveAll()}}));
+  saveAll();
+}
+
+function rawCell(row,k){const j=S.cols[k];if(j<0)return "";const c=S.wb.Sheets[S.sheet][XLSX.utils.encode_cell({r:row+S.off.r,c:j+S.off.c})];if(!c)return "";return typeof c.v==="number"?BigInt(Math.round(c.v)).toString():String(c.v).trim()}
+function utacPrefix(){
+  // digits every UTAC in this list starts with, so only the end has to be typed
+  const vals=dataRows().slice(0,400).map(i=>rawCell(i,"utac")).filter(v=>/^\d{8,}$/.test(v));
+  if(vals.length<3) return "";
+  let p=vals[0]; for(const v of vals){while(!v.startsWith(p))p=p.slice(0,-1)}
+  return p.length>=4?p.slice(0,10):"";
+}
+function buildCommentPlan(){
+  // returns {sets:[{row,v}], appends:[{base,tray,pos,utac,v}]} across all checked POPs in this file
+  const sets=[], appends=[];
+  const w=setup().w;
+  const cmtCol=S.cols.cmt>=0?S.cols.cmt:-2;
+  const rows=dataRows();
+  for(const popKey of Object.keys(R)){
+    const [pop,cab]=popKey.split("|");
+    const prows=rows.filter(i=>(cell(i,"pop")||"(all)")===pop&&(cab==="*"||cell(i,"cab")===cab));
+    if(!prows.length) continue;
+    const byTray=new Map(); prows.forEach(i=>{const t=num(cell(i,"tray"));if(!byTray.has(t))byTray.set(t,[]);byTray.get(t).push(i)});
+    const tmpl=prows[prows.length-1];
+    for(const [t,r] of Object.entries(R[popKey])){
+      const tray=+t; const trows=byTray.get(tray)||[];
+      if(r.done){ trows.forEach(i=>{const p=num(cell(i,"pos"));const said=r.said.includes(p);sets.push({row:i,v:said?(r.nl.includes(p)?w.nl:w.ok):w.dp})}); }
+      else { trows.forEach(i=>{const p=num(cell(i,"pos")); if(r.said.includes(p)) sets.push({row:i,v:r.nl.includes(p)?w.nl:w.ok})}); }
+      if(r.found.length){
+        const base=trows.length?Math.max(...trows):tmpl;
+        r.found.slice().sort((a,b)=>a.pos-b.pos).forEach(f=>appends.push({base,tray,pos:f.pos,utac:f.utac||(f.nl?"NL":""),v:w.pf}));
+      }
+    }
+  }
+  return {sets,appends,cmtCol};
+}
+function buildWorkbook(){
+  const wb=XLSX.read(S.buf,{type:"array",cellStyles:true}); const ws=wb.Sheets[S.sheet];
+  const {sets,appends,cmtCol:cc}=buildCommentPlan(); const off=S.off;
+  const rg=XLSX.utils.decode_range(ws["!ref"]);
+  let cmtAbs=cc>=0?cc+off.c:rg.e.c+1;
+  const put=(r,c,v)=>{ const a=XLSX.utils.encode_cell({r,c}); const old=ws[a]; ws[a]={t:"s",v:String(v)}; if(old&&old.s) ws[a].s=old.s; };
+  if(cc<0){ put(S.hdr+off.r,cmtAbs,"Comments"); rg.e.c=Math.max(rg.e.c,cmtAbs); ws["!ref"]=XLSX.utils.encode_range(rg); }
+  sets.forEach(s=>put(s.row+off.r,cmtAbs,s.v));
+  // Patch Found rows go at the bottom of the list, like the team does by hand
+  const used=XLSX.utils.decode_range(ws["!ref"]); let last=used.s.r;
+  Object.keys(ws).forEach(k=>{if(k[0]!=="!"){const a=XLSX.utils.decode_cell(k);const c=ws[k];if(c&&c.v!==""&&c.v!=null&&a.r>last)last=a.r}});
+  appends.forEach((x,k)=>{ const r=last+1+k;
+    const copy=key=>{const j=S.cols[key];if(j>=0){const src=ws[XLSX.utils.encode_cell({r:x.base+off.r,c:j+off.c})];if(src)ws[XLSX.utils.encode_cell({r,c:j+off.c})]={t:src.t,v:src.v,w:src.w}}};
+    copy("pop"); copy("cab");
+    if(S.cols.tray>=0) ws[XLSX.utils.encode_cell({r,c:S.cols.tray+off.c})]={t:"n",v:x.tray};
+    if(S.cols.pos>=0) ws[XLSX.utils.encode_cell({r,c:S.cols.pos+off.c})]={t:"n",v:x.pos};
+    if(S.cols.utac>=0&&x.utac) ws[XLSX.utils.encode_cell({r,c:S.cols.utac+off.c})]={t:"s",v:x.utac}; // text keeps all 18 digits
+    put(r,cmtAbs,x.v);
+  });
+  if(appends.length){used.e.r=Math.max(used.e.r,last+appends.length);ws["!ref"]=XLSX.utils.encode_range(used);}
+  return XLSX.write(wb,{bookType:"xlsx",type:"array"});
+}
+/* Export that keeps the original file intact: only the Comments cells and new rows are touched in the sheet XML */
+async function buildWorkbookKeepLayout(){
+  if(typeof JSZip==="undefined") throw new Error("no zip");
+  const zip=await JSZip.loadAsync(S.buf);
+  const NS="http://schemas.openxmlformats.org/spreadsheetml/2006/main", RNS="http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+  const xml=async p=>new DOMParser().parseFromString(await zip.file(p).async("string"),"application/xml");
+  const ser=d=>new XMLSerializer().serializeToString(d);
+  const wbx=await xml("xl/workbook.xml"), rels=await xml("xl/_rels/workbook.xml.rels");
+  const sh=[...wbx.getElementsByTagNameNS(NS,"sheet")].find(e=>e.getAttribute("name")===S.sheet);
+  const rid=sh.getAttributeNS(RNS,"id")||sh.getAttribute("r:id");
+  let target=[...rels.getElementsByTagName("Relationship")].find(e=>e.getAttribute("Id")===rid).getAttribute("Target");
+  const path=target.startsWith("/")?target.slice(1):"xl/"+target.replace(/^\.\//,"");
+  const doc=await xml(path); const sd=doc.getElementsByTagNameNS(NS,"sheetData")[0];
+  const rowMap=new Map(); [...sd.getElementsByTagNameNS(NS,"row")].forEach(r=>rowMap.set(+r.getAttribute("r"),r));
+  const colIdx=ref=>XLSX.utils.decode_col(ref.replace(/\d+/g,""));
+  const getRow=n=>{ let r=rowMap.get(n); if(r) return r; r=doc.createElementNS(NS,"row"); r.setAttribute("r",n);
+    const after=[...rowMap.keys()].filter(k=>k<n).sort((a,b)=>b-a)[0]; const nx=after!=null?rowMap.get(after).nextSibling:sd.firstChild;
+    sd.insertBefore(r,nx||null); rowMap.set(n,r); return r; };
+  const getCell=(rowEl,c)=>{ const n=+rowEl.getAttribute("r"); const ref=col(c)+n;
+    const cells=[...rowEl.getElementsByTagNameNS(NS,"c")]; let el=cells.find(e=>e.getAttribute("r")===ref); if(el) return el;
+    el=doc.createElementNS(NS,"c"); el.setAttribute("r",ref); const nx=cells.find(e=>colIdx(e.getAttribute("r"))>c); rowEl.insertBefore(el,nx||null); return el; };
+  const clear=el=>{ while(el.firstChild) el.removeChild(el.firstChild); el.removeAttribute("t"); };
+  const setStr=(el,v)=>{ clear(el); el.setAttribute("t","inlineStr"); const is=doc.createElementNS(NS,"is"), t=doc.createElementNS(NS,"t"); t.textContent=String(v); is.appendChild(t); el.appendChild(is); };
+  const setNum=(el,v)=>{ clear(el); const ve=doc.createElementNS(NS,"v"); ve.textContent=String(v); el.appendChild(ve); };
+  const {sets,appends,cmtCol:cc}=buildCommentPlan(); const off=S.off;
+  const dim=doc.getElementsByTagNameNS(NS,"dimension")[0]; const rg=XLSX.utils.decode_range(dim?dim.getAttribute("ref"):S.wb.Sheets[S.sheet]["!ref"]);
+  const cmtAbs=cc>=0?cc+off.c:rg.e.c+1;
+  if(cc<0){ setStr(getCell(getRow(S.hdr+off.r+1),cmtAbs),"Comments"); rg.e.c=Math.max(rg.e.c,cmtAbs); }
+  sets.forEach(x=>setStr(getCell(getRow(x.row+off.r+1),cmtAbs),x.v));
+  // last row that holds a value
+  let last=0; rowMap.forEach((r,n)=>{ if(n>last&&[...r.getElementsByTagNameNS(NS,"c")].some(c=>c.firstChild)) last=n; });
+  const styleRow=rowMap.get(last);
+  appends.forEach((x,k)=>{ const n=last+1+k; const old=rowMap.get(n); if(old){sd.removeChild(old);rowMap.delete(n)}
+    const r=getRow(n);
+    if(styleRow){ [...styleRow.attributes].forEach(a=>{ if(a.name!=="r") r.setAttribute(a.name,a.value) });
+      [...styleRow.getElementsByTagNameNS(NS,"c")].forEach(c=>{ const e=getCell(r,colIdx(c.getAttribute("r"))); if(c.getAttribute("s")) e.setAttribute("s",c.getAttribute("s")); }); }
+    const baseRow=rowMap.get(x.base+off.r+1);
+    ["pop","cab"].forEach(key=>{ const j=S.cols[key]; if(j<0||!baseRow) return; const src=[...baseRow.getElementsByTagNameNS(NS,"c")].find(e=>e.getAttribute("r")===col(j+off.c)+(x.base+off.r+1)); if(!src) return;
+      const dst=getCell(r,j+off.c); clear(dst); if(src.getAttribute("t")) dst.setAttribute("t",src.getAttribute("t")); [...src.childNodes].forEach(ch=>{ if(ch.localName!=="f") dst.appendChild(ch.cloneNode(true)) }); });
+    if(S.cols.tray>=0) setNum(getCell(r,S.cols.tray+off.c),x.tray);
+    if(S.cols.pos>=0) setNum(getCell(r,S.cols.pos+off.c),x.pos);
+    if(S.cols.utac>=0&&x.utac) setStr(getCell(r,S.cols.utac+off.c),x.utac);
+    setStr(getCell(r,cmtAbs),x.v);
+  });
+  rg.e.r=Math.max(rg.e.r,last+appends.length-1);
+  if(dim) dim.setAttribute("ref",XLSX.utils.encode_range(rg));
+  zip.file(path,ser(doc));
+  // grow an Excel table or filter so the new rows are part of it
+  const srel=path.replace(/[^/]+$/,"_rels/")+path.split("/").pop()+".rels";
+  const grown=[];
+  if(zip.file(srel)){ const sr=await xml(srel);
+    for(const rel of [...sr.getElementsByTagName("Relationship")].filter(e=>/table$/.test(e.getAttribute("Type")))){
+      const tp="xl/"+rel.getAttribute("Target").replace(/^\.\.\//,""); if(!zip.file(tp)) continue; const td=await xml(tp);
+      [td.documentElement,...td.getElementsByTagNameNS(NS,"autoFilter")].forEach(el=>{ const ref=el.getAttribute("ref"); if(!ref) return; const t=XLSX.utils.decode_range(ref); if(t.e.r>=rg.e.r-appends.length-1&&t.e.r<rg.e.r){ grown.push([t.e.r+1,rg.e.r+1]); t.e.r=rg.e.r; el.setAttribute("ref",XLSX.utils.encode_range(t)); } });
+      zip.file(tp,ser(td)); } }
+  const af=doc.getElementsByTagNameNS(NS,"autoFilter")[0];
+  if(af&&af.getAttribute("ref")){ const t=XLSX.utils.decode_range(af.getAttribute("ref")); t.e.r=Math.max(t.e.r,rg.e.r); af.setAttribute("ref",XLSX.utils.encode_range(t)); zip.file(path,ser(doc)); }
+  // a table fed by a query has a hidden name (ExternalData_n) with the same range; keep it in step or Excel drops the query
+  if(grown.length){
+    let w=await zip.file("xl/workbook.xml").async("string");
+    const sheetRe=S.sheet.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+    w=w.replace(/(<definedName\b[^>]*>)([^<]*)(<\/definedName>)/g,(m,a,ref,c)=>{
+      if(!new RegExp("^'?"+sheetRe+"'?!").test(ref)) return m;
+      for(const [o,n] of grown){ const r2=ref.replace(new RegExp("(\\$[A-Z]+\\$)"+o+"$"),"$1"+n); if(r2!==ref) return a+r2+c; }
+      return m; });
+    zip.file("xl/workbook.xml",w);
+  }
+  return zip.generateAsync({type:"uint8array",compression:"DEFLATE"});
+}
+let dl=null; if(window.claude&&window.claude.use) window.claude.use("downloads").then(d=>dl=d).catch(()=>{});
+$("exportBtn").addEventListener("click",async()=>{
+  let data; try{ data=await buildWorkbookKeepLayout(); }catch(e0){ try{ data=new Uint8Array(buildWorkbook()); }catch(e){ $("exportMsg").textContent="Couldn't build the Excel file: "+e.message; return; } }
+  const base=S.fileName.replace(/\.(xlsx|xlsm|xls|csv)$/i,"");
+  const pops=[...new Set(Object.keys(R).map(k=>k.split("|")[0]))].join(" ");
+  const name=`${base} - checked ${pops}.xlsx`.replace(/[\\/:*?"<>|]/g,"-");
+  if(!dl){ try{ const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([data],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"})); a.download=name; document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000); $("exportMsg").textContent="Saved "+name+" (check your Downloads / Files app)."; }catch(e){ $("exportMsg").textContent="Couldn't save: "+e.message; } return; }
+  try{ await dl.save({filename:name,data}); $("exportMsg").textContent="Saved "+name; }
+  catch(e){ $("exportMsg").textContent=e&&e.code==="declined"?"Not saved.":e&&e.code==="host_unavailable"?"This app can't save files. Open the page in your phone's browser to save it.":"Couldn't save: "+(e&&e.message||e); }
+});
+$("copyBtn").addEventListener("click",async()=>{
+  const {sets,appends}=buildCommentPlan(); const off=S.off;
+  const lines=["Row\tTray\tPosition\tUTAC\tComment"];
+  sets.sort((a,b)=>a.row-b.row).forEach(s=>lines.push(`${s.row+off.r+1}\t${cell(s.row,"tray")}\t${cell(s.row,"pos")}\t${cell(s.row,"utac")}\t${s.v}`));
+  appends.forEach(x=>lines.push(`new row at bottom\t${x.tray}\t${x.pos}\t${x.utac}\t${x.v}`));
+  const txt=lines.join("\n"); const ta=$("copyArea"); ta.hidden=false; ta.value=txt;
+  try{ await navigator.clipboard.writeText(txt); toast("Copied"); }catch(e){ ta.select(); toast("Select and copy the text below"); }
+});
+
+/* ---------- misc ---------- */
+let toastT=0; function toast(m){const t=$("toast");t.textContent=m;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>t.hidden=true,2200)}
+
+function makeDemo(){
+  // Example list in the real fieldcheck layout, filled with made-up values (no real clients)
+  const hdr=["Dhid","Utac","PoP Cabinet","ODF Tray","ODF Position","Comments","PoP","Zip Code","Street","HA Date"]; const rows=[];
+  let seed=7; const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647};
+  ["BEESE-01","BEESE-02","BEESE-03"].forEach(p=>{ for(let t=5;t<=40;t++){ if(rnd()<.08) continue; const n=6+Math.floor(rnd()*20); const used=new Set();
+    while(used.size<n) used.add(1+Math.floor(rnd()*93));
+    used.forEach(pos=>rows.push(["dhid1_"+String(Math.floor(rnd()*1e10)).padStart(10,"0"),"5430002843"+String(Math.floor(rnd()*1e8)).padStart(8,"0"),101,t,pos,"",p,9000,"Example street","1/15/2026"])); } });
+  for(let i=rows.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[rows[i],rows[j]]=[rows[j],rows[i]]}
+  const ws=XLSX.utils.aoa_to_sheet([hdr,...rows]); const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,"Blad1");
+  return XLSX.write(wb,{bookType:"xlsx",type:"array"});
+}
+
+/* remember the last file on this phone */
+function idb(){return new Promise((res,rej)=>{try{const q=indexedDB.open("popctl",1);q.onupgradeneeded=()=>q.result.createObjectStore("f");q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)}catch(e){rej(e)}})}
+async function idbPut(v){try{const db=await idb();db.transaction("f","readwrite").objectStore("f").put(v,"last")}catch(e){}}
+async function idbGet(){try{const db=await idb();return await new Promise(r=>{const q=db.transaction("f").objectStore("f").get("last");q.onsuccess=()=>r(q.result);q.onerror=()=>r(null)})}catch(e){return null}}
+(async()=>{ const last=await idbGet(); if(last&&last.buf&&!S.wb){ loadBuffer(last.buf,last.name,false); } else if(!S.wb){ loadBuffer(makeDemo(),"Example fieldcheck (not real data).xlsx",true); } })();
+</script>
+
+</body></html>
