@@ -102,7 +102,7 @@ details summary{cursor:pointer;font-weight:600}
 <div id="setup" class="wrap stack">
   <div class="brand">
     <h1>POP Tray Check</h1>
-    <span class="eyebrow">Cabinet walk</span>
+    <span class="eyebrow">Cabinet walk · v4</span>
   </div>
   <p class="muted" style="margin:0">Load the patching list, pick the POP, then say the positions you see in each tray. Spoken and listed is <b>OK</b>, listed but not spoken is <b>DP</b>, spoken but not listed is <b>Patch found</b>.</p>
 
@@ -571,7 +571,7 @@ function splitDigits(s,maxPos,listed){
     if(i===s.length){ best={parts:parts.slice(),score}; return; }
     for(let l=1;l<=2&&i+l<=s.length;l++){ const p=s.slice(i,i+l); if(p[0]==="0") continue; const v=+p; if(v<1||v>maxPos) continue;
       const prev=parts[parts.length-1];
-      parts.push(v); go(i+l,parts,score+(listed.has(v)?2:(l===1?4:10))+(prev!=null&&v<=prev?15:0)); parts.pop(); }
+      parts.push(v); go(i+l,parts,score+(l===1?(listed.has(v)?1:4):(listed.has(v)?4:20))+(prev!=null&&v<=prev?15:0)-(prev!=null&&v===prev+1?1:0)); parts.pop(); }
   })(0,[],0);
   return best?best.parts:[];
 }
