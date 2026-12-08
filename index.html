@@ -102,7 +102,7 @@ details summary{cursor:pointer;font-weight:600}
 <div id="setup" class="wrap stack">
   <div class="brand">
     <h1>POP Tray Check</h1>
-    <span class="eyebrow">Cabinet walk · v6</span>
+    <span class="eyebrow">Cabinet walk · v7</span>
   </div>
   <p class="muted" style="margin:0">Load the patching list, pick the POP, then say the positions you see in each tray. Spoken and listed is <b>OK</b>, listed but not spoken is <b>DP</b>, spoken but not listed is <b>Patch found</b>.</p>
 
@@ -512,14 +512,19 @@ if(window.claude&&window.claude.use) window.claude.use("tts").then(t=>{ if(!t) r
 $("voiceSel").addEventListener("change",()=>LS.set("popctl:voice",$("voiceSel").value));
 $("lang").addEventListener("change",fillVoices);
 $("voiceTest").addEventListener("click",()=>speak($("lang").value==="nl"?"Lade 7: DP 5 en 9. Patch gevonden 18.":"Tray 7: DP 5 and 9. Patch found 18."));
+let speakT=0;
 function deviceSpeak(text){
   const synth=window.speechSynthesis; if(!synth||typeof SpeechSynthesisUtterance==="undefined") return;
   try{
     synth.cancel(); const u=new SpeechSynthesisUtterance(text); u.lang=$("lang").value==="nl"?"nl-BE":"en-US"; u.rate=+$("rate").value||1.15;
     const choice=$("voiceSel").value; const dv=deviceVoices();
     const v=choice.startsWith("dev:")?dv.find(v=>"dev:"+v.name===choice):dv[0]; if(v){u.voice=v;u.lang=v.lang}
-    speakingUntil=Date.now()+60000; holdRecForSpeech(true);
-    u.onend=u.onerror=()=>{speakingUntil=Date.now()+600; holdRecForSpeech(false)};
+    // iPhone often never reports the end of speech, so don't wait on it: estimate how long it takes
+    const est=Math.min(9000,900+text.length*75/(u.rate||1)); let done=false;
+    const finish=()=>{ if(done) return; done=true; clearTimeout(speakT); speakingUntil=Date.now()+500; holdRecForSpeech(false); };
+    speakingUntil=Date.now()+est+500; holdRecForSpeech(true);
+    clearTimeout(speakT); speakT=setTimeout(finish,est);
+    u.onend=u.onerror=finish;
     synth.speak(u);
   }catch(e){}
 }
