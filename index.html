@@ -102,7 +102,7 @@ details summary{cursor:pointer;font-weight:600}
 <div id="setup" class="wrap stack">
   <div class="brand">
     <h1>POP Tray Check</h1>
-    <span class="eyebrow">Cabinet walk · v11</span>
+    <span class="eyebrow">Cabinet walk · v12</span>
   </div>
   <p class="muted" style="margin:0">Load the patching list, pick the POP, then say the positions you see in each tray. Spoken and listed is <b>OK</b>, listed but not spoken is <b>DP</b>, spoken but not listed is <b>Patch found</b>.</p>
 
@@ -717,25 +717,30 @@ let recBackoff=300, recTimer=0, speakingHold=false, recStarting=false, recFails=
 document.addEventListener("pointerdown",e=>{ if(wantMic&&!dict&&!recOn&&!speakingHold&&!e.target.closest("#micBtn,#backSetup,#toSummary")){ recFails=0; recStarting=false; recStartNative(); } },true);
 function setRecState(st){ const b=$("micBtn"); b.classList.toggle("on",st!=="off");
   b.textContent=st==="listening"?"Listening":st==="restarting"?"Restarting…":st==="paused"?"Paused while speaking":st==="tap"?"Tap to listen":"Start listening"; }
+// one recognizer for the whole visit: iPhone often refuses a second one while the first is still letting go of the mic
+function ensureRec(){
+  if(rec) return rec;
+  const SR=nativeRec(); const r=new SR(); rec=r; r.continuous=true; r.interimResults=true;
+  r.onstart=()=>{ recStarting=false; recFails=0; recOn=true; vOff=0; vFull=""; vIgnore=false; recBackoff=300; setRecState("listening"); micHintDefault(); };
+  r.onresult=e=>{ if(vIgnore) return; let full=""; for(let i=0;i<e.results.length;i++) full+=e.results[i][0].transcript+" "; vFull=full; voiceLive(full.slice(vOff)); };
+  r.onerror=e=>{
+    if(e.error==="not-allowed"||e.error==="service-not-allowed"){ wantMic=false; recStarting=false; failMic({code:"not_granted"}); return; }
+    if(e.error!=="no-speech"&&e.error!=="aborted"){ recBackoff=Math.min(recBackoff*2,4000); $("micHint").textContent="Microphone hiccup ("+e.error+"), restarting…"; } };
+  r.onend=()=>{ recOn=false; recStarting=false; voiceCommit(false);
+    if(wantMic&&!speakingHold){ setRecState("restarting"); clearTimeout(recTimer); recTimer=setTimeout(recStartNative,recBackoff); } else if(!wantMic) setRecState("off"); };
+  return r;
+}
 function recStartNative(){
   clearTimeout(recTimer); recTimer=0;
   if(!wantMic||speakingHold||recOn||recStarting) return;
-  const SR=nativeRec(); const lang=$("lang").value;
-  try{ if(rec){ rec.onend=rec.onerror=rec.onresult=rec.onstart=null; try{rec.abort()}catch(e){} } }catch(e){}
-  const r=new SR(); rec=r; r.lang=lang==="nl"?"nl-NL":"en-US"; r.continuous=true; r.interimResults=true;
-  r.onstart=()=>{ if(rec!==r) return; recStarting=false; recFails=0; recOn=true; vOff=0; vFull=""; vIgnore=false; recBackoff=300; setRecState("listening"); micHintDefault(); };
-  r.onresult=e=>{ if(rec!==r||vIgnore) return; let full=""; for(let i=0;i<e.results.length;i++) full+=e.results[i][0].transcript+" "; vFull=full; voiceLive(full.slice(vOff)); };
-  r.onerror=e=>{ if(rec!==r) return;
-    if(e.error==="not-allowed"||e.error==="service-not-allowed"){ wantMic=false; recStarting=false; failMic({code:"not_granted"}); return; }
-    if(e.error!=="no-speech"&&e.error!=="aborted"){ recBackoff=Math.min(recBackoff*2,4000); $("micHint").textContent="Microphone hiccup ("+e.error+"), restarting…"; } };
-  r.onend=()=>{ if(rec!==r) return; recOn=false; recStarting=false; voiceCommit(false);
-    if(wantMic&&!speakingHold){ setRecState("restarting"); recTimer=setTimeout(recStartNative,recBackoff); } else if(!wantMic) setRecState("off"); };
+  const r=ensureRec(); r.lang=$("lang").value==="nl"?"nl-NL":"en-US";
   try{ recStarting=true; r.start(); setRecState("restarting");
-    // iPhone sometimes ignores a start it didn't get from a tap: notice that and try again, then ask for a tap
-    setTimeout(()=>{ if(rec===r&&recStarting&&!recOn){ recStarting=false; recFails++;
+    setTimeout(()=>{ if(recStarting&&!recOn){ recStarting=false; recFails++; try{r.abort()}catch(e){}
       if(recFails>=3){ setRecState("tap"); $("micHint").textContent="The iPhone stopped the microphone. Tap anywhere on the screen to listen again."; }
       else recTimer=setTimeout(recStartNative,recBackoff); } },2500); }
-  catch(e){ recStarting=false; recBackoff=Math.min(recBackoff*2,4000); recTimer=setTimeout(recStartNative,recBackoff); }
+  catch(e){ recStarting=false;
+    if(e&&e.name==="InvalidStateError"){ try{r.stop()}catch(_){} }   // still running or letting go: its end restarts it
+    else { recBackoff=Math.min(recBackoff*2,4000); recTimer=setTimeout(recStartNative,recBackoff); } }
 }
 setInterval(()=>{ if(wantMic&&!dict&&!recOn&&!recStarting&&!speakingHold&&!recTimer&&recFails<3) recStartNative(); },3000);
 document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible"&&wantMic&&!dict&&!recOn) { recStarting=false; recStartNative(); } });
@@ -766,7 +771,7 @@ function voiceCommit(restart){
   if(t.trim()) handleText(t,"typed");
   if(restart!==false&&rec&&recOn){ vIgnore=true; try{rec.stop()}catch(e){} }   // start a fresh listening session
 }
-function stopMic(){ voiceCommit(false); wantMic=false; clearTimeout(recTimer); recTimer=0; speakingHold=false; if(dict) dict.stop().catch(()=>{}); if(rec){try{rec.abort()}catch(e){}} recOn=false; recStarting=false; micUi(false); }
+function stopMic(){ voiceCommit(false); wantMic=false; clearTimeout(recTimer); recTimer=0; speakingHold=false; if(dict) dict.stop().catch(()=>{}); if(rec){try{rec.stop()}catch(e){}} recStarting=false; micUi(false); }
 function failMic(err){
   micUi(false); wantMic=false;
   const c=err&&err.code;
