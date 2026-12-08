@@ -102,7 +102,7 @@ details summary{cursor:pointer;font-weight:600}
 <div id="setup" class="wrap stack">
   <div class="brand">
     <h1>POP Tray Check</h1>
-    <span class="eyebrow">Cabinet walk · v13</span>
+    <span class="eyebrow">Cabinet walk · v14</span>
   </div>
   <p class="muted" style="margin:0">Load the patching list, pick the POP, then say the positions you see in each tray. Spoken and listed is <b>OK</b>, listed but not spoken is <b>DP</b>, spoken but not listed is <b>Patch found</b>.</p>
 
@@ -715,8 +715,10 @@ function startMic(){
 let fresh=false, recBackoff=300, recTimer=0, speakingHold=false, recStarting=false, recFails=0;
 // any tap on the page counts as permission to start the microphone again
 document.addEventListener("pointerdown",e=>{ if(wantMic&&!dict&&!recOn&&!speakingHold&&!e.target.closest("#micBtn,#backSetup,#toSummary")){ recFails=0; recStarting=false; recStartNative(); } },true);
-function setRecState(st){ const b=$("micBtn"); b.classList.toggle("on",st!=="off");
-  b.textContent=st==="listening"?"Listening":st==="restarting"?"Restarting…":st==="paused"?"Paused while speaking":st==="tap"?"Tap to listen":"Start listening"; }
+function setRecState(st){ const b=$("micBtn"); b.classList.toggle("on",st!=="off"&&st!=="soft"&&!(st==="listening"&&softPaused));
+  b.textContent=st==="listening"?"Listening":st==="restarting"?"Restarting…":st==="paused"?"Paused while speaking":st==="tap"?"Tap to listen":st==="soft"?"Paused · tap to listen":"Start listening";
+  if(st==="listening"&&softPaused) b.textContent="Paused · tap to listen";
+  if(st==="restarting"&&!recOn&&recFails===0&&!vFull) b.textContent="Starting…"; }
 // one recognizer for the whole visit: iPhone often refuses a second one while the first is still letting go of the mic
 function ensureRec(){
   if(rec) return rec;
@@ -754,8 +756,10 @@ function holdRecForSpeech(on){
 /* Voice is applied live: the whole phrase since the last "volgende" is re-read on every update,
    so pieces the phone glues or corrects ("12" then "123456") end up right. */
 let vBase=null, vText="", vFull="", vOff=0, vIgnore=false;
+let softPaused=false;
 function voiceLive(t){
   if(!plan||$("run").hidden) return;
+  if(softPaused){ vOff=vFull.length; return; }
   if(Date.now()<speakingUntil){ vOff=vFull.length; return; }   // our own read-back
   $("heard").innerHTML=t.trim()?`<b>…</b> ${esc(t.trim())}`:"";
   const tr=T(); if(vBase&&vBase.tray!==tr.tray) vBase=null;
@@ -773,7 +777,7 @@ function voiceCommit(restart){
   if(t.trim()) handleText(t,"typed");
   if(restart!==false&&rec&&recOn){ vIgnore=true; try{rec.stop()}catch(e){} }   // start a fresh listening session
 }
-function stopMic(){ voiceCommit(false); wantMic=false; clearTimeout(recTimer); recTimer=0; speakingHold=false; if(dict) dict.stop().catch(()=>{}); if(rec){try{rec.stop()}catch(e){}} recStarting=false; micUi(false); }
+function stopMic(){ voiceCommit(false); wantMic=false; softPaused=false; clearTimeout(recTimer); recTimer=0; speakingHold=false; if(dict) dict.stop().catch(()=>{}); if(rec){try{rec.stop()}catch(e){}} recStarting=false; micUi(false); }
 function failMic(err){
   micUi(false); wantMic=false;
   const c=err&&err.code;
@@ -781,7 +785,10 @@ function failMic(err){
     :c==="dismissed"?"Tap Start listening again to allow the microphone."
     :"Voice isn't available in this view. Tap the text box and use your keyboard’s mic, it works the same.";
 }
-$("micBtn").addEventListener("click",()=>{ if(wantMic&&!dict&&!recOn&&!recStarting){ recFails=0; recStartNative(); return; } const on=$("micBtn").classList.contains("on"); if(on) stopMic(); else {startMic();requestWake();} });
+$("micBtn").addEventListener("click",()=>{
+  // iPhone won't reliably restart a stopped microphone, so after the first start the button only pauses: the mic keeps running, the app ignores it
+  if(wantMic&&!dict&&(recOn||recStarting)){ softPaused=!softPaused; vOff=vFull.length; voiceCommit(false); setRecState(softPaused?"soft":"listening"); return; }
+  if(wantMic&&!dict&&!recOn&&!recStarting){ softPaused=false; recFails=0; recStartNative(); return; } const on=$("micBtn").classList.contains("on"); if(on) stopMic(); else {startMic();requestWake();} });
 
 let wake=null;
 async function requestWake(){ try{ if(navigator.wakeLock&&!wake){ wake=await navigator.wakeLock.request("screen"); wake.addEventListener("release",()=>wake=null);} }catch(e){} }
