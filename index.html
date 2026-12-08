@@ -102,7 +102,7 @@ details summary{cursor:pointer;font-weight:600}
 <div id="setup" class="wrap stack">
   <div class="brand">
     <h1>POP Tray Check</h1>
-    <span class="eyebrow">Cabinet walk · v18</span>
+    <span class="eyebrow">Cabinet walk · v19</span>
   </div>
   <p class="muted" style="margin:0">Load the patching list, pick the POP, then say the positions you see in each tray. Spoken and listed is <b>OK</b>, listed but not spoken is <b>DP</b>, spoken but not listed is <b>Patch found</b>.</p>
 
@@ -168,8 +168,8 @@ details summary{cursor:pointer;font-weight:600}
     <table class="tbl"><tbody>
       <tr><td><span class="cmd">3 5 7 17</span></td><td>These positions have a patch</td></tr>
       <tr><td><span class="cmd">1 tot 24</span> / <span class="cmd">1 to 24</span></td><td>A whole range</td></tr>
-      <tr><td><span class="cmd">geen label 17</span></td><td>Patch on 17 but no UTAC label (NL)</td></tr>
-      <tr><td><span class="cmd">DP 12</span> / <span class="cmd">niet 12</span></td><td>12 has no patch (DP)</td></tr>
+      <tr><td><span class="cmd">17 NL</span> / <span class="cmd">17 geen label</span></td><td>Patch on 17 but no UTAC label (NL). Say it right after the number</td></tr>
+      <tr><td><span class="cmd">12 no patch</span> / <span class="cmd">12 DP</span></td><td>12 has no patch (DP)</td></tr>
       <tr><td><span class="cmd">volgende</span> / <span class="cmd">next</span></td><td>Close this tray and go to the next</td></tr>
       <tr><td><span class="cmd">terug</span> / <span class="cmd">undo</span></td><td>Undo the last thing you said</td></tr>
       <tr><td><span class="cmd">herhaal</span> / <span class="cmd">repeat</span></td><td>Read the last result again</td></tr>
@@ -207,7 +207,7 @@ details summary{cursor:pointer;font-weight:600}
     <input type="file" id="utacPhotoIn" accept="image/*" capture="environment" hidden>
     <div class="controls">
       <div class="typerow">
-        <input type="text" id="typeIn" inputmode="text" autocomplete="off" placeholder="Type or dictate: 3 5 7 geen label 17">
+        <input type="text" id="typeIn" inputmode="text" autocomplete="off" placeholder="Type or dictate: 3 5 17 NL">
         <div class="row" style="gap:8px;flex-wrap:nowrap"><button type="button" id="photoBtn" hidden aria-label="Photo of this tray">📷</button><button type="button" id="typeGo">Add</button></div>
       </div>
       <div class="ctrlrow">
@@ -587,6 +587,7 @@ function tokenize(text){
   // status words, including how iPhone dictation mishears them
   t=t.replace(/\b(geen|no|nul|now|know|zonder|without|nee)\s+(labels?|etiket|leeble|lable)\b/g," §nl ").replace(/\b(labels?|lable|etiket)\b/g," §nl ").replace(/\bn\s?l\b|\benel\b|\bnoleebel\b/g," §nl ");
   t=t.replace(/\b(geen|no|nee|niet|know|now)\s+(patch|patches|patching|passing|pets|petch|pech)\b/g," §dp ").replace(/\b(de|dee|the)\s+(patch|petch|pets)\b/g," §dp ").replace(/\b(d\s?p|dp|deepee|dipi|depe|diep|diepe|deep|dieppatch|deeppatch|depatch|dispatch|dispatches)\b/g," §dp ");
+  t=t.replace(/\b(en\s+el|el|nul)\b/g," §nl ");   // offline listener hears "NL" as "nul" or "en el"; there is no port 0
   t=t.replace(/\btot en met\b/g," tot ").replace(/\bt\/m\b/g," tot ");
   return t.split(/\s+/).filter(Boolean);
 }
@@ -638,24 +639,33 @@ function handleText(text,source){
     const ex=has("except")?items.slice(items.findIndex(x=>x.k==="except")).filter(x=>x.k==="n").map(x=>x.v):[];
     tr.items.forEach(it=>{ if(!ex.includes(it.pos)) add(it.pos); else remove(it.pos); });
   } else {
+    // A status word goes with the number just before it ("27 NL", "41 no patch").
+    // At the start, or after a number that already has one, it goes with the number after it ("DP 52").
+    // Saying a number again later in the same phrase keeps the status it got.
+    const st={}; let prevN=null;
+    const applySt=(k,v)=>{ if(v==null) return; if(k==="dp") remove(v); else { add(v); setNl(v); } st[v]=k; };
     for(let i=0;i<items.length;i++){
       const x=items[i];
-      if(x.k==="not"){mode="remove";continue}
-      // a status word goes with the number right after it ("geen label 27", "DP 52"); with none after it, the number before it
-      if(x.k==="nl"){ let j=i+1; while(items[j]&&items[j].k==="nl") j++;
-        if(items[j]&&items[j].k==="n"){ add(items[j].v); setNl(items[j].v); lastNum=items[j].v; i=j; }
-        else if(lastNum!=null) setNl(lastNum); else if(r.said.length) setNl(r.said[r.said.length-1]); continue}
-      if(x.k==="dp"){ let j=i+1; while(items[j]&&items[j].k==="dp") j++;
-        if(items[j]&&items[j].k==="n"){ remove(items[j].v); lastNum=null; i=j; } else if(lastNum!=null){ remove(lastNum); lastNum=null; } continue}
+      if(x.k==="not"){mode="remove";prevN=null;continue}
+      if(x.k==="nl"||x.k==="dp"){
+        let j=i, k=x.k; while(items[j]&&(items[j].k==="nl"||items[j].k==="dp")){ k=items[j].k; j++; }
+        let v=null;
+        if(prevN&&!prevN.marked) v=prevN.v;
+        else if(items[j]&&items[j].k==="n"){ v=items[j].v; j++; }
+        else if(lastNum!=null) v=lastNum; else if(r.said.length) v=r.said[r.said.length-1];
+        applySt(k,v); prevN=v==null?null:{v,marked:true}; i=j-1; continue;
+      }
       if(x.k==="n"){
         if(items[i+1]&&items[i+1].k==="range"&&items[i+2]&&items[i+2].k==="n"){
           const a=Math.min(x.v,items[i+2].v), b=Math.max(x.v,items[i+2].v);
           for(let p=a;p<=b;p++){ if(mode==="remove") remove(p); else if(tr.listed.has(p)||tr.items.length===0) add(p); }
-          lastNum=b; i+=2; mode="add"; continue;
+          lastNum=b; i+=2; mode="add"; prevN={v:b,marked:false}; continue;
         }
+        if(st[x.v]){ prevN={v:x.v,marked:true}; continue; }
         if(mode==="remove"){remove(x.v);mode="add";} else add(x.v);
-        lastNum=x.v; continue;
+        lastNum=x.v; prevN={v:x.v,marked:false}; continue;
       }
+      prevN=null;
     }
   }
   if(source!=="live"&&!touched.length&&!has("next")&&!items.some(x=>x.k==="nl"||x.k==="not"||x.k==="dp")) history.pop();
@@ -765,7 +775,7 @@ function voskWords(){
   const u=["een","twee","drie","vier","vijf","zes","zeven","acht","negen"], te=["twintig","dertig","veertig","vijftig","zestig","zeventig","tachtig","negentig"];
   const w=[...u,"één","nul","tien","elf","twaalf","dertien","veertien","vijftien","zestien","zeventien","achttien","negentien",...te,"honderd","en"];
   te.forEach(t=>u.forEach(x=>{ w.push(x+(x==="twee"||x==="drie"?"ën":"en")+t); }));
-  w.push("geen","label","no","dp","de","patch","volgende","terug","herhaal","tot","niet","lade","vorige","klopt","ok","found","[unk]");
+  w.push("geen","label","no","dp","de","patch","volgende","terug","herhaal","tot","niet","lade","vorige","klopt","ok","found","el","nl","[unk]");
   return w;
 }
 function loadScript(src){ return new Promise((ok,bad)=>{ const sc=document.createElement("script"); sc.src=src; sc.onload=ok; sc.onerror=()=>bad(new Error("script")); document.head.appendChild(sc); }); }
