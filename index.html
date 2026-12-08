@@ -102,7 +102,7 @@ details summary{cursor:pointer;font-weight:600}
 <div id="setup" class="wrap stack">
   <div class="brand">
     <h1>POP Tray Check</h1>
-    <span class="eyebrow">Cabinet walk · v5</span>
+    <span class="eyebrow">Cabinet walk · v6</span>
   </div>
   <p class="muted" style="margin:0">Load the patching list, pick the POP, then say the positions you see in each tray. Spoken and listed is <b>OK</b>, listed but not spoken is <b>DP</b>, spoken but not listed is <b>Patch found</b>.</p>
 
@@ -438,7 +438,7 @@ function renderRun(flashPos){
   $("emptyTray").hidden=tr.items.length>0;
   $("nextBtn").textContent=cur===plan.trays.length-1?"Finish →":"Next →";
 }
-$("chips").addEventListener("click",e=>{ voiceCommit();
+$("chips").addEventListener("click",e=>{ voiceCommit(false);
   const b=e.target.closest(".chip"); if(!b) return; const tr=T(), r=res(tr.tray);
   snapshot();
   if(b.dataset.pf){const p=+b.dataset.pf;r.found=r.found.filter(f=>f.pos!==p);}
@@ -518,7 +518,8 @@ function deviceSpeak(text){
     synth.cancel(); const u=new SpeechSynthesisUtterance(text); u.lang=$("lang").value==="nl"?"nl-BE":"en-US"; u.rate=+$("rate").value||1.15;
     const choice=$("voiceSel").value; const dv=deviceVoices();
     const v=choice.startsWith("dev:")?dv.find(v=>"dev:"+v.name===choice):dv[0]; if(v){u.voice=v;u.lang=v.lang}
-    speakingUntil=Date.now()+60000; u.onend=u.onerror=()=>{speakingUntil=Date.now()+1500};
+    speakingUntil=Date.now()+60000; holdRecForSpeech(true);
+    u.onend=u.onerror=()=>{speakingUntil=Date.now()+600; holdRecForSpeech(false)};
     synth.speak(u);
   }catch(e){}
 }
@@ -672,9 +673,9 @@ function commitTyped(){ const v=$("typeIn").value; liveRestore(); $("typeIn").va
 $("typeIn").addEventListener("input",()=>{ clearTimeout(liveT); liveT=setTimeout(liveApply,250); });
 $("typeGo").addEventListener("click",()=>{ clearTimeout(liveT); commitTyped(); });
 $("typeIn").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();$("typeGo").click()}});
-$("nextBtn").addEventListener("click",()=>{ voiceCommit(); clearTimeout(liveT); if($("typeIn").value.trim()) commitTyped(); else liveRestore(); closeTray(); });
-$("undoBtn").addEventListener("click",()=>{ if(vBase){ voiceCommit(); } undo(); });
-$("prevBtn").addEventListener("click",()=>{ voiceCommit(); if(cur>0){ cur--; const r=res(T().tray); r.done=false; saveAll(); renderRun(); } });
+$("nextBtn").addEventListener("click",()=>{ voiceCommit(false); clearTimeout(liveT); if($("typeIn").value.trim()) commitTyped(); else liveRestore(); closeTray(); });
+$("undoBtn").addEventListener("click",()=>{ if(vBase){ voiceCommit(false); } undo(); });
+$("prevBtn").addEventListener("click",()=>{ voiceCommit(false); if(cur>0){ cur--; const r=res(T().tray); r.done=false; saveAll(); renderRun(); } });
 $("backSetup").addEventListener("click",()=>{ stopMic(); show("setup"); popInfo(); });
 
 /* ---------- speech in ---------- */
@@ -701,15 +702,36 @@ function startMic(){
     });
     return;
   }
-  const SR=nativeRec(); if(!SR){failMic({code:"unavailable"});return}
-  try{
-    rec=new SR(); rec.lang=lang==="nl"?"nl-NL":"en-US"; rec.continuous=true; rec.interimResults=true;
-    rec.onstart=()=>{ vOff=0; vIgnore=false; };
-    rec.onresult=e=>{ if(vIgnore) return; let full=""; for(let i=0;i<e.results.length;i++) full+=e.results[i][0].transcript+" "; vFull=full; voiceLive(full.slice(vOff)); };
-    rec.onerror=e=>{ if(e.error==="not-allowed"||e.error==="service-not-allowed"){wantMic=false;failMic({code:"not_granted"})} };
-    rec.onend=()=>{ recOn=false; if(wantMic){ try{rec.start();recOn=true}catch(e){micUi(false)} } else micUi(false); };
-    rec.start(); recOn=true; micUi(true);
-  }catch(e){failMic({code:"unavailable"})}
+  if(!nativeRec()){failMic({code:"unavailable"});return}
+  recBackoff=300; recStartNative();
+}
+/* iPhone listening ends by itself after pauses and errors: keep one session alive, restart with backoff,
+   and pause it while the phone talks so the read-back doesn't break or confuse it. */
+let recBackoff=300, recTimer=0, speakingHold=false, recStarting=false;
+function setRecState(st){ const b=$("micBtn"); b.classList.toggle("on",st!=="off");
+  b.textContent=st==="listening"?"Listening":st==="restarting"?"Restarting…":st==="paused"?"Paused while speaking":"Start listening"; }
+function recStartNative(){
+  clearTimeout(recTimer); recTimer=0;
+  if(!wantMic||speakingHold||recOn||recStarting) return;
+  const SR=nativeRec(); const lang=$("lang").value;
+  try{ if(rec){ rec.onend=rec.onerror=rec.onresult=rec.onstart=null; try{rec.abort()}catch(e){} } }catch(e){}
+  const r=new SR(); rec=r; r.lang=lang==="nl"?"nl-NL":"en-US"; r.continuous=true; r.interimResults=true;
+  r.onstart=()=>{ if(rec!==r) return; recStarting=false; recOn=true; vOff=0; vFull=""; vIgnore=false; recBackoff=300; setRecState("listening"); micHintDefault(); };
+  r.onresult=e=>{ if(rec!==r||vIgnore) return; let full=""; for(let i=0;i<e.results.length;i++) full+=e.results[i][0].transcript+" "; vFull=full; voiceLive(full.slice(vOff)); };
+  r.onerror=e=>{ if(rec!==r) return;
+    if(e.error==="not-allowed"||e.error==="service-not-allowed"){ wantMic=false; recStarting=false; failMic({code:"not_granted"}); return; }
+    if(e.error!=="no-speech"&&e.error!=="aborted"){ recBackoff=Math.min(recBackoff*2,4000); $("micHint").textContent="Microphone hiccup ("+e.error+"), restarting…"; } };
+  r.onend=()=>{ if(rec!==r) return; recOn=false; recStarting=false; voiceCommit(false);
+    if(wantMic&&!speakingHold){ setRecState("restarting"); recTimer=setTimeout(recStartNative,recBackoff); } else if(!wantMic) setRecState("off"); };
+  try{ recStarting=true; r.start(); setRecState("restarting"); }
+  catch(e){ recStarting=false; recBackoff=Math.min(recBackoff*2,4000); recTimer=setTimeout(recStartNative,recBackoff); }
+}
+setInterval(()=>{ if(wantMic&&!dict&&!recOn&&!recStarting&&!speakingHold&&!recTimer) recStartNative(); },3000);
+document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible"&&wantMic&&!dict&&!recOn) { recStarting=false; recStartNative(); } });
+function holdRecForSpeech(on){
+  if(dict||!wantMic) return;
+  if(on){ speakingHold=true; setRecState("paused"); voiceCommit(false); if(rec){ try{rec.abort()}catch(e){} } }
+  else { speakingHold=false; setTimeout(recStartNative,250); }
 }
 /* Voice is applied live: the whole phrase since the last "volgende" is re-read on every update,
    so pieces the phone glues or corrects ("12" then "123456") end up right. */
@@ -726,14 +748,14 @@ function voiceLive(t){
   R[plan.popKey][vBase.tray]=JSON.parse(JSON.stringify(vBase.state));
   handleText(t,"live");
 }
-function voiceCommit(){
+function voiceCommit(restart){
   const t=vText; vText="";
   if(vBase&&plan){ R[plan.popKey][vBase.tray]=JSON.parse(JSON.stringify(vBase.state)); } vBase=null;
   vOff=vFull.length;
-  if(t.trim()) handleText(t,"voice");
-  if(rec&&recOn){ vIgnore=true; try{rec.stop()}catch(e){} }   // start a fresh listening session
+  if(t.trim()) handleText(t,"typed");
+  if(restart!==false&&rec&&recOn){ vIgnore=true; try{rec.stop()}catch(e){} }   // start a fresh listening session
 }
-function stopMic(){ voiceCommit(); wantMic=false; if(dict) dict.stop().catch(()=>{}); if(rec){try{rec.stop()}catch(e){}} micUi(false); }
+function stopMic(){ voiceCommit(false); wantMic=false; clearTimeout(recTimer); recTimer=0; speakingHold=false; if(dict) dict.stop().catch(()=>{}); if(rec){try{rec.abort()}catch(e){}} recOn=false; recStarting=false; micUi(false); }
 function failMic(err){
   micUi(false); wantMic=false;
   const c=err&&err.code;
