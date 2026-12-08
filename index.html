@@ -102,7 +102,7 @@ details summary{cursor:pointer;font-weight:600}
 <div id="setup" class="wrap stack">
   <div class="brand">
     <h1>POP Tray Check</h1>
-    <span class="eyebrow">Cabinet walk · v4</span>
+    <span class="eyebrow">Cabinet walk · v5</span>
   </div>
   <p class="muted" style="margin:0">Load the patching list, pick the POP, then say the positions you see in each tray. Spoken and listed is <b>OK</b>, listed but not spoken is <b>DP</b>, spoken but not listed is <b>Patch found</b>.</p>
 
@@ -169,8 +169,8 @@ details summary{cursor:pointer;font-weight:600}
       <tr><td><span class="cmd">1 tot 24</span> / <span class="cmd">1 to 24</span></td><td>A whole range</td></tr>
       <tr><td><span class="cmd">alles</span> / <span class="cmd">all</span></td><td>Every listed position is there</td></tr>
       <tr><td><span class="cmd">alles behalve 5 9</span></td><td>All there except 5 and 9 (they become DP)</td></tr>
-      <tr><td><span class="cmd">17 geen label</span></td><td>Patch on 17 but no UTAC label (NL)</td></tr>
-      <tr><td><span class="cmd">niet 12</span></td><td>Take 12 back out</td></tr>
+      <tr><td><span class="cmd">geen label 17</span></td><td>Patch on 17 but no UTAC label (NL)</td></tr>
+      <tr><td><span class="cmd">DP 12</span> / <span class="cmd">niet 12</span></td><td>12 has no patch (DP)</td></tr>
       <tr><td><span class="cmd">volgende</span> / <span class="cmd">next</span></td><td>Close this tray and go to the next</td></tr>
       <tr><td><span class="cmd">terug</span> / <span class="cmd">undo</span></td><td>Undo the last thing you said</td></tr>
       <tr><td><span class="cmd">herhaal</span> / <span class="cmd">repeat</span></td><td>Read the last result again</td></tr>
@@ -208,7 +208,7 @@ details summary{cursor:pointer;font-weight:600}
     <input type="file" id="utacPhotoIn" accept="image/*" capture="environment" hidden>
     <div class="controls">
       <div class="typerow">
-        <input type="text" id="typeIn" inputmode="text" autocomplete="off" placeholder="Type or dictate: 3 5 7 17 geen label">
+        <input type="text" id="typeIn" inputmode="text" autocomplete="off" placeholder="Type or dictate: 3 5 7 geen label 17">
         <div class="row" style="gap:8px;flex-wrap:nowrap"><button type="button" id="photoBtn" hidden aria-label="Photo of this tray">📷</button><button type="button" id="typeGo">Add</button></div>
       </div>
       <div class="ctrlrow">
@@ -571,14 +571,16 @@ function splitDigits(s,maxPos,listed){
     if(i===s.length){ best={parts:parts.slice(),score}; return; }
     for(let l=1;l<=2&&i+l<=s.length;l++){ const p=s.slice(i,i+l); if(p[0]==="0") continue; const v=+p; if(v<1||v>maxPos) continue;
       const prev=parts[parts.length-1];
-      parts.push(v); go(i+l,parts,score+(l===1?(listed.has(v)?1:4):(listed.has(v)?4:20))+(prev!=null&&v<=prev?15:0)-(prev!=null&&v===prev+1?1:0)); parts.pop(); }
+      parts.push(v); go(i+l,parts,score+(l===1?(listed.has(v)?1:4):(listed.has(v)?4:20))+(prev!=null&&v<=prev?15:0)-(prev!=null&&v===prev+1?(l===2?20:1):0)); parts.pop(); }
   })(0,[],0);
   return best?best.parts:[];
 }
 function tokenize(text){
   let t=" "+text.toLowerCase().normalize("NFC")+" ";
   t=t.replace(/(\d)\s*[-–]\s*(\d)/g,"$1 tot $2").replace(/[,.;:!?()"]/g," ").replace(/-/g," ");
-  t=t.replace(/\b(geen|no|zonder|without)\s+(labels?|etiket|label)\b/g," §nl ").replace(/\bn\s?l\b|\benel\b/g," §nl ");
+  // status words, including how iPhone dictation mishears them
+  t=t.replace(/\b(geen|no|nul|now|know|zonder|without|nee)\s+(labels?|etiket|leeble|lable)\b/g," §nl ").replace(/\b(labels?|lable|etiket)\b/g," §nl ").replace(/\bn\s?l\b|\benel\b|\bnoleebel\b/g," §nl ");
+  t=t.replace(/\bgeen\s+(patch|patches|patching|passing|pets|petch|pech)\b/g," §dp ").replace(/\b(de|dee|the)\s+(patch|petch|pets)\b/g," §dp ").replace(/\b(d\s?p|dp|deepee|dipi|depe|diep|diepe|deep|dieppatch|deeppatch|depatch|dispatch|dispatches)\b/g," §dp ");
   t=t.replace(/\btot en met\b/g," tot ").replace(/\bt\/m\b/g," tot ");
   return t.split(/\s+/).filter(Boolean);
 }
@@ -587,6 +589,7 @@ function parse(text){
   for(let i=0;i<toks.length;i++){
     const w=toks[i];
     if(w==="§nl"){out.push({k:"nl"});continue}
+    if(w==="§dp"){out.push({k:"dp"});continue}
     if(/^\d+$/.test(w)&&out.length&&out[out.length-1].k==="tray"){out.push({k:"n",v:+w});continue}
     if(/^\d+$/.test(w)){const v=+w; if(v>=1&&v<=maxPos&&w.length<3) out.push({k:"n",v}); else splitDigits(w,maxPos,tr.listed).forEach(v=>out.push({k:"n",v})); continue}
     const wn=wordNum(w);
@@ -594,7 +597,7 @@ function parse(text){
       if(TENS_EN.has(w)&&toks[i+1]&&W[toks[i+1]]!=null&&W[toks[i+1]]<10){out.push({k:"n",v:wn+W[toks[i+1]]});i++;continue}
       out.push({k:"n",v:wn,een:w==="een"});continue}
     let hit=false; for(const k in KW){ if(KW[k].test(w)){out.push({k});hit=true;break} }
-    if(!hit&&!/^(en|and|de|het|op|positie|positions?|nummer|number|patch|patches|ook|also|en)$/.test(w)) unknown++;
+    if(!hit&&!/^(en|and|de|het|op|positie|positions?|nummer|number|patch|patches|passing|patching|ook|also|en)$/.test(w)) unknown++;
   }
   return out.filter(x=>!(x.een&&unknown>0));
 }
@@ -631,7 +634,12 @@ function handleText(text,source){
     for(let i=0;i<items.length;i++){
       const x=items[i];
       if(x.k==="not"){mode="remove";continue}
-      if(x.k==="nl"){ if(lastNum!=null) setNl(lastNum); else if(items[i+1]&&items[i+1].k==="n"){ add(items[i+1].v); setNl(items[i+1].v); lastNum=items[i+1].v; i++; } else if(r.said.length) setNl(r.said[r.said.length-1]); continue}
+      // a status word goes with the number right after it ("geen label 27", "DP 52"); with none after it, the number before it
+      if(x.k==="nl"){ let j=i+1; while(items[j]&&items[j].k==="nl") j++;
+        if(items[j]&&items[j].k==="n"){ add(items[j].v); setNl(items[j].v); lastNum=items[j].v; i=j; }
+        else if(lastNum!=null) setNl(lastNum); else if(r.said.length) setNl(r.said[r.said.length-1]); continue}
+      if(x.k==="dp"){ let j=i+1; while(items[j]&&items[j].k==="dp") j++;
+        if(items[j]&&items[j].k==="n"){ remove(items[j].v); lastNum=null; i=j; } else if(lastNum!=null){ remove(lastNum); lastNum=null; } continue}
       if(x.k==="n"){
         if(items[i+1]&&items[i+1].k==="range"&&items[i+2]&&items[i+2].k==="n"){
           const a=Math.min(x.v,items[i+2].v), b=Math.max(x.v,items[i+2].v);
@@ -643,7 +651,7 @@ function handleText(text,source){
       }
     }
   }
-  if(source!=="live"&&!touched.length&&!has("next")&&!items.some(x=>x.k==="nl"||x.k==="not")) history.pop();
+  if(source!=="live"&&!touched.length&&!has("next")&&!items.some(x=>x.k==="nl"||x.k==="not"||x.k==="dp")) history.pop();
   saveAll(); renderRun(touched);
   const newPf=touched.filter(p=>!tr.listed.has(p));
   if(source==="live") return;
