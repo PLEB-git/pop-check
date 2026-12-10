@@ -102,7 +102,7 @@ details summary{cursor:pointer;font-weight:600}
 <div id="setup" class="wrap stack">
   <div class="brand">
     <h1>POP Tray Check</h1>
-    <span class="eyebrow">Cabinet walk · v21</span>
+    <span class="eyebrow">Cabinet walk · v22</span>
   </div>
   <p class="muted" style="margin:0">Load the patching list, pick the POP, then say the positions you see in each tray. Spoken and listed is <b>OK</b>, listed but not spoken is <b>DP</b>, spoken but not listed is <b>Patch found</b>.</p>
 
@@ -228,7 +228,7 @@ details summary{cursor:pointer;font-weight:600}
   <section class="panel">
     <div class="eyebrow">Report for the email</div>
     <div id="reportBox" style="background:#fff;border-radius:10px;padding:10px;overflow-x:auto"></div>
-    <div class="row"><button type="button" id="copyReport">Copy report</button><span id="reportMsg" class="small muted"></span></div>
+    <div class="row"><button type="button" class="primary" id="copyImg">Copy graphic</button><button type="button" id="shareImg">Share / save image</button><button type="button" id="copyReport">Copy as text</button></div><div id="reportMsg" class="small muted"></div>
   </section>
   <section class="panel" id="pfPanel">
     <div class="eyebrow">Patches found: fill in the UTAC</div>
@@ -986,6 +986,38 @@ function reportText(){
   return [`Fieldcheck ${d.title}`,`${d.date} · ${d.checked}/${d.trays} lades gecontroleerd`,"",`OK: ${t.ok}`,`DP: ${t.dp}`,`NL: ${t.nl}`,`Patch Found: ${t.pf}`].concat(t.pe?[`Not checked: ${t.pe}`]:[])
     .concat(d.dp.length?["","DP (lade: posities)",...d.dp]:[]).concat(d.nl.length?["","NL",...d.nl]:[]).concat(d.pf.length?["","Patch Found",...d.pf]:[]).join("\n");
 }
+/* the same report drawn as a PNG, for pasting into any mail app */
+function reportCanvas(){
+  const d=reportData(), t=d.tot, W=380, sc=2, max=Math.max(1,t.ok,t.dp,t.nl,t.pf);
+  const rows=[["OK",t.ok,"#2e9e5b"],["DP",t.dp,"#d9534f"],["NL",t.nl,"#e0a106"],["Patch Found",t.pf,"#4a6fd6"]].concat(t.pe?[["Not checked",t.pe,"#9aa3a6"]]:[]);
+  const font=(w,px)=>`${w} ${px}px Arial, Helvetica, sans-serif`;
+  const c=document.createElement("canvas"), g=c.getContext("2d");
+  // lay out the lists first to know the height
+  g.font=font("normal",12); const lines=[];
+  const wrap=(txt)=>{ const out=[]; let cur=""; txt.split(" ").forEach(w=>{ const nx=cur?cur+" "+w:w; if(g.measureText(nx).width>W-28&&cur){ out.push(cur); cur="   "+w; } else cur=nx; }); if(cur) out.push(cur); return out; };
+  [["DP",d.dp,"#d9534f"],["NL",d.nl,"#b38000"],["Patch Found",d.pf,"#4a6fd6"]].forEach(([l,a,col])=>{ if(!a.length) return; lines.push({h:l,col}); a.forEach(x=>wrap(x).forEach(y=>lines.push({t:y}))); });
+  const H=64+rows.length*24+(lines.length?10+lines.length*17:0)+12;
+  c.width=W*sc; c.height=H*sc; g.scale(sc,sc);
+  g.fillStyle="#fff"; g.fillRect(0,0,W,H); g.textBaseline="middle";
+  g.fillStyle="#222"; g.font=font("bold",17); g.fillText("Fieldcheck "+d.title,14,22);
+  g.fillStyle="#666"; g.font=font("normal",12); g.fillText(`${d.date} · ${d.checked}/${d.trays} lades gecontroleerd`,14,44);
+  let y=70; rows.forEach(([l,n,col])=>{ g.fillStyle="#222"; g.font=font("normal",14); g.fillText(l,14,y); g.font=font("bold",14); const nw=g.measureText(String(n)).width; g.fillText(String(n),150-nw,y);
+    g.fillStyle=col; g.fillRect(162,y-6,Math.max(3,Math.round(Math.min(n,max)/max*200)),12); y+=24; });
+  if(lines.length){ y+=6; lines.forEach(L=>{ if(L.h){ g.fillStyle=L.col; g.font=font("bold",12); g.fillText(L.h+"  (lade: posities)",14,y); } else { g.fillStyle="#333"; g.font=font("normal",12); g.fillText(L.t,14,y); } y+=17; }); }
+  return c;
+}
+const reportPng=()=>new Promise((ok,bad)=>reportCanvas().toBlob(b=>b?ok(b):bad(new Error("no image")),"image/png"));
+const reportName=()=>("Fieldcheck "+reportData().title+".png").replace(/[\\/:*?"<>|]/g,"-");
+$("copyImg").addEventListener("click",async()=>{
+  try{ await navigator.clipboard.write([new ClipboardItem({"image/png":reportPng()})]); $("reportMsg").textContent="Graphic copied. Paste it into your email (long-press › Paste)."; }
+  catch(e){ $("reportMsg").textContent="This browser can't copy images. Use Share / save image instead."; }
+});
+$("shareImg").addEventListener("click",async()=>{
+  const b=await reportPng(), f=new File([b],reportName(),{type:"image/png"});
+  try{ if(navigator.canShare&&navigator.canShare({files:[f]})){ await navigator.share({files:[f]}); $("reportMsg").textContent="Shared."; return; } }
+  catch(e){ if(e&&e.name==="AbortError") return; }
+  const a=document.createElement("a"); a.href=URL.createObjectURL(b); a.download=f.name; document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000); $("reportMsg").textContent="Saved "+f.name+".";
+});
 $("copyReport").addEventListener("click",async()=>{
   const html=reportHtml(), txt=reportText();
   try{ await navigator.clipboard.write([new ClipboardItem({"text/html":new Blob([html],{type:"text/html"}),"text/plain":new Blob([txt],{type:"text/plain"})})]); $("reportMsg").textContent="Copied. Paste it into your email."; }
@@ -1160,7 +1192,7 @@ async function mailExport(ex){
   const url=mailUrl(); if(!url) return false;
   $("exportMsg").textContent="Mailing "+ex.name+"…";
   const body=JSON.stringify({name:ex.name,subject:"Fieldcheck "+ex.pops+" ("+new Date().toLocaleDateString("nl-BE")+")",
-    body:(plan?reportText():"Fieldcheck "+ex.pops)+"\n\nMade with POP check on "+new Date().toLocaleString("nl-BE")+".",html:plan?reportHtml():"",file:b64(ex.data)});
+    body:"Fieldcheck "+ex.pops+", made with POP check on "+new Date().toLocaleString("nl-BE")+".",file:b64(ex.data)});
   try{
     const r=await fetch(url,{method:"POST",body}); const j=await r.json().catch(()=>null);
     if(j&&j.ok){ $("exportMsg").textContent="Mailed "+ex.name+" to your inbox."; return true; }
