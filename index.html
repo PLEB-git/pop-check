@@ -102,7 +102,7 @@ details summary{cursor:pointer;font-weight:600}
 <div id="setup" class="wrap stack">
   <div class="brand">
     <h1>POP Tray Check</h1>
-    <span class="eyebrow">Cabinet walk · v22</span>
+    <span class="eyebrow">Cabinet walk · v23</span>
   </div>
   <p class="muted" style="margin:0">Load the patching list, pick the POP, then say the positions you see in each tray. Spoken and listed is <b>OK</b>, listed but not spoken is <b>DP</b>, spoken but not listed is <b>Patch found</b>.</p>
 
@@ -978,13 +978,13 @@ function reportHtml(){
 <tr><td colspan="3" style="${F}font-size:16px;font-weight:bold;padding:0 0 2px">Fieldcheck ${esc(d.title)}</td></tr>
 <tr><td colspan="3" style="${F}font-size:12px;color:#666;padding:0 0 8px">${esc(d.date)} · ${d.checked}/${d.trays} lades gecontroleerd</td></tr>
 ${rows.map(([l,n,c])=>`<tr><td style="${F}font-size:13px;padding:3px 10px 3px 0;white-space:nowrap">${l}</td><td style="${F}font-size:13px;font-weight:bold;padding:3px 10px 3px 0;text-align:right">${n}</td><td style="padding:3px 0">${bar(n,c)}</td></tr>`).join("\n")}
-${list("DP",d.dp,"#d9534f")}${list("NL",d.nl,"#b38000")}${list("Patch Found",d.pf,"#4a6fd6")}
+
 </table>`;
 }
 function reportText(){
   const d=reportData(), t=d.tot;
   return [`Fieldcheck ${d.title}`,`${d.date} · ${d.checked}/${d.trays} lades gecontroleerd`,"",`OK: ${t.ok}`,`DP: ${t.dp}`,`NL: ${t.nl}`,`Patch Found: ${t.pf}`].concat(t.pe?[`Not checked: ${t.pe}`]:[])
-    .concat(d.dp.length?["","DP (lade: posities)",...d.dp]:[]).concat(d.nl.length?["","NL",...d.nl]:[]).concat(d.pf.length?["","Patch Found",...d.pf]:[]).join("\n");
+    .join("\n");
 }
 /* the same report drawn as a PNG, for pasting into any mail app */
 function reportCanvas(){
@@ -995,7 +995,7 @@ function reportCanvas(){
   // lay out the lists first to know the height
   g.font=font("normal",12); const lines=[];
   const wrap=(txt)=>{ const out=[]; let cur=""; txt.split(" ").forEach(w=>{ const nx=cur?cur+" "+w:w; if(g.measureText(nx).width>W-28&&cur){ out.push(cur); cur="   "+w; } else cur=nx; }); if(cur) out.push(cur); return out; };
-  [["DP",d.dp,"#d9534f"],["NL",d.nl,"#b38000"],["Patch Found",d.pf,"#4a6fd6"]].forEach(([l,a,col])=>{ if(!a.length) return; lines.push({h:l,col}); a.forEach(x=>wrap(x).forEach(y=>lines.push({t:y}))); });
+  // counts only: no position lists (keeps the graphic small)
   const H=64+rows.length*24+(lines.length?10+lines.length*17:0)+12;
   c.width=W*sc; c.height=H*sc; g.scale(sc,sc);
   g.fillStyle="#fff"; g.fillRect(0,0,W,H); g.textBaseline="middle";
