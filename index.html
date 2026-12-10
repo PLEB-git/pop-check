@@ -102,7 +102,7 @@ details summary{cursor:pointer;font-weight:600}
 <div id="setup" class="wrap stack">
   <div class="brand">
     <h1>POP Tray Check</h1>
-    <span class="eyebrow">Cabinet walk · v20</span>
+    <span class="eyebrow">Cabinet walk · v21</span>
   </div>
   <p class="muted" style="margin:0">Load the patching list, pick the POP, then say the positions you see in each tray. Spoken and listed is <b>OK</b>, listed but not spoken is <b>DP</b>, spoken but not listed is <b>Patch found</b>.</p>
 
@@ -225,6 +225,11 @@ details summary{cursor:pointer;font-weight:600}
 <div id="summary" class="wrap stack" hidden>
   <div class="brand"><h1 id="sumTitle">Result</h1><button type="button" id="backRun">Back to trays</button></div>
   <div class="counts" id="sumCounts"></div>
+  <section class="panel">
+    <div class="eyebrow">Report for the email</div>
+    <div id="reportBox" style="background:#fff;border-radius:10px;padding:10px;overflow-x:auto"></div>
+    <div class="row"><button type="button" id="copyReport">Copy report</button><span id="reportMsg" class="small muted"></span></div>
+  </section>
   <section class="panel" id="pfPanel">
     <div class="eyebrow">Patches found: fill in the UTAC</div>
     <div id="pfList" class="stack"></div>
@@ -953,6 +958,40 @@ $("utacPhotoIn").addEventListener("change",async e=>{
   }catch(err){ inp.value=before; toast("Couldn't read the label"); }
 });
 
+/* ---------- small report (email-safe: tables and inline styles only, survives Gmail → Outlook forwarding) ---------- */
+function reportData(){
+  const tot={ok:0,dp:0,nl:0,pf:0,pe:0}, dp=[], nl=[], pf=[];
+  plan.trays.forEach(tr=>{ const r=res(tr.tray), c=trayStats(tr); Object.keys(tot).forEach(k=>tot[k]+=c[k]);
+    const d=tr.items.filter(it=>statusOf(tr,it.pos)==="dp").map(it=>it.pos); if(d.length) dp.push(tr.tray+": "+d.join(", "));
+    const n=tr.items.filter(it=>statusOf(tr,it.pos)==="nl").map(it=>it.pos); if(n.length) nl.push(tr.tray+": "+n.join(", "));
+    if(r.found.length) pf.push(tr.tray+": "+r.found.map(f=>f.pos+(f.nl?" (NL)":"")).join(", ")); });
+  const checked=plan.trays.filter(tr=>res(tr.tray).done).length;
+  return {tot,dp,nl,pf,checked,trays:plan.trays.length,title:plan.popLabel,date:new Date().toLocaleDateString("nl-BE")};
+}
+function reportHtml(){
+  const d=reportData(), t=d.tot, max=Math.max(1,t.ok,t.dp,t.nl,t.pf);
+  const rows=[["OK",t.ok,"#2e9e5b"],["DP",t.dp,"#d9534f"],["NL",t.nl,"#e0a106"],["Patch Found",t.pf,"#4a6fd6"]].concat(t.pe?[["Not checked",t.pe,"#9aa3a6"]]:[]);
+  const F='font-family:Arial,Helvetica,sans-serif;';
+  const bar=(n,col)=>`<table cellpadding="0" cellspacing="0" border="0"><tr><td width="${Math.max(2,Math.round(Math.min(n,max)/max*160))}" height="12" bgcolor="${col}" style="background:${col};height:12px;line-height:12px;font-size:1px">&nbsp;</td></tr></table>`;
+  const list=(lbl,a,col)=>a.length?`<tr><td colspan="3" style="${F}font-size:12px;color:#333;padding:6px 0 0"><b style="color:${col}">${lbl}</b> (lade: posities)<br>${a.map(esc).join("<br>")}</td></tr>`:"";
+  return `<table cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;${F}color:#222">
+<tr><td colspan="3" style="${F}font-size:16px;font-weight:bold;padding:0 0 2px">Fieldcheck ${esc(d.title)}</td></tr>
+<tr><td colspan="3" style="${F}font-size:12px;color:#666;padding:0 0 8px">${esc(d.date)} · ${d.checked}/${d.trays} lades gecontroleerd</td></tr>
+${rows.map(([l,n,c])=>`<tr><td style="${F}font-size:13px;padding:3px 10px 3px 0;white-space:nowrap">${l}</td><td style="${F}font-size:13px;font-weight:bold;padding:3px 10px 3px 0;text-align:right">${n}</td><td style="padding:3px 0">${bar(n,c)}</td></tr>`).join("\n")}
+${list("DP",d.dp,"#d9534f")}${list("NL",d.nl,"#b38000")}${list("Patch Found",d.pf,"#4a6fd6")}
+</table>`;
+}
+function reportText(){
+  const d=reportData(), t=d.tot;
+  return [`Fieldcheck ${d.title}`,`${d.date} · ${d.checked}/${d.trays} lades gecontroleerd`,"",`OK: ${t.ok}`,`DP: ${t.dp}`,`NL: ${t.nl}`,`Patch Found: ${t.pf}`].concat(t.pe?[`Not checked: ${t.pe}`]:[])
+    .concat(d.dp.length?["","DP (lade: posities)",...d.dp]:[]).concat(d.nl.length?["","NL",...d.nl]:[]).concat(d.pf.length?["","Patch Found",...d.pf]:[]).join("\n");
+}
+$("copyReport").addEventListener("click",async()=>{
+  const html=reportHtml(), txt=reportText();
+  try{ await navigator.clipboard.write([new ClipboardItem({"text/html":new Blob([html],{type:"text/html"}),"text/plain":new Blob([txt],{type:"text/plain"})})]); $("reportMsg").textContent="Copied. Paste it into your email."; }
+  catch(e){ try{ await navigator.clipboard.writeText(txt); $("reportMsg").textContent="Copied as text."; }catch(e2){ const r=document.createRange(); r.selectNodeContents($("reportBox")); const sel=getSelection(); sel.removeAllRanges(); sel.addRange(r); $("reportMsg").textContent="Selected: tap Copy."; } }
+});
+
 /* ---------- summary & export ---------- */
 $("toSummary").addEventListener("click",openSummary);
 $("backRun").addEventListener("click",()=>{show("run");renderRun()});
@@ -969,6 +1008,7 @@ function openSummary(){
   });
   $("sumCounts").innerHTML=`<span class="pill p-ok">OK ${tot.ok}</span><span class="pill p-dp">DP ${tot.dp}</span><span class="pill p-nl">NL ${tot.nl}</span><span class="pill p-pf">Patch found ${tot.pf}</span>`+(tot.pe?`<span class="pill p-pe">not checked ${tot.pe}</span>`:"");
   $("sumTable").innerHTML=`<thead><tr><th>Tray</th><th></th><th>OK</th><th>DP</th><th>NL</th><th>Found</th></tr></thead><tbody>${rows.join("")}</tbody>`;
+  $("reportBox").innerHTML=reportHtml();
   $("pfPanel").hidden=!pfs.length;
   $("pfList").innerHTML=pfs.map(({tr,f},i)=>`<div class="row"><span class="pill p-pf">${L().tray} ${tr.tray} · pos ${f.pos}${f.nl?" · NL":""}</span>
     <input type="text" inputmode="numeric" id="utac${i}" data-tray="${tr.tray}" data-pos="${f.pos}" placeholder="UTAC number" value="${esc(f.utac||utacPrefix())}" style="flex:1;min-width:160px;font-family:var(--f-num)">${sampler&&imgOk?`<button type="button" class="utacScan" data-i="${i}" aria-label="Read UTAC from label photo">📷</button>`:""}</div>`).join("");
@@ -1120,7 +1160,7 @@ async function mailExport(ex){
   const url=mailUrl(); if(!url) return false;
   $("exportMsg").textContent="Mailing "+ex.name+"…";
   const body=JSON.stringify({name:ex.name,subject:"Fieldcheck "+ex.pops+" ("+new Date().toLocaleDateString("nl-BE")+")",
-    body:"Fieldcheck "+ex.pops+", made with POP check on "+new Date().toLocaleString("nl-BE")+".",file:b64(ex.data)});
+    body:(plan?reportText():"Fieldcheck "+ex.pops)+"\n\nMade with POP check on "+new Date().toLocaleString("nl-BE")+".",html:plan?reportHtml():"",file:b64(ex.data)});
   try{
     const r=await fetch(url,{method:"POST",body}); const j=await r.json().catch(()=>null);
     if(j&&j.ok){ $("exportMsg").textContent="Mailed "+ex.name+" to your inbox."; return true; }
