@@ -102,7 +102,7 @@ details summary{cursor:pointer;font-weight:600}
 <div id="setup" class="wrap stack">
   <div class="brand">
     <h1>POP Tray Check</h1>
-    <span class="eyebrow">Cabinet walk · v19</span>
+    <span class="eyebrow">Cabinet walk · v20</span>
   </div>
   <p class="muted" style="margin:0">Load the patching list, pick the POP, then say the positions you see in each tray. Spoken and listed is <b>OK</b>, listed but not spoken is <b>DP</b>, spoken but not listed is <b>Patch found</b>.</p>
 
@@ -141,6 +141,7 @@ details summary{cursor:pointer;font-weight:600}
         <div class="grid2">
           <label class="f">Speech language<select id="lang"><option value="nl">Nederlands</option><option value="en">English</option></select></label>
           <label class="f">Speech engine<select id="engine"><option value="vosk">Offline Dutch (steady)</option><option value="apple">iPhone dictation</option></select></label>
+          <label class="f">Auto-mail link (optional)<input type="url" id="mailUrl" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec"></label>
           <label class="f">Read back after each tray<select id="readback"><option value="ex">Only problems</option><option value="all">Problems + next tray</option><option value="off">Silent</option></select></label>
         </div>
         <div class="typerow">
@@ -237,6 +238,7 @@ details summary{cursor:pointer;font-weight:600}
     <p class="small muted" style="margin:0">Saves the original workbook with the comments filled in for every POP you checked from this file. Patch-found rows are inserted under the last position of their tray.</p>
     <div class="row">
       <button type="button" class="primary big" id="exportBtn">Save Excel</button>
+      <button type="button" id="mailBtn">Mail Excel</button>
       <button type="button" id="copyBtn">Copy comments</button>
       <button type="button" id="newPopBtn">Next POP</button>
     </div>
@@ -1099,14 +1101,53 @@ async function buildWorkbookKeepLayout(){
   return zip.generateAsync({type:"uint8array",compression:"DEFLATE"});
 }
 let dl=null; if(window.claude&&window.claude.use) window.claude.use("downloads").then(d=>dl=d).catch(()=>{});
-$("exportBtn").addEventListener("click",async()=>{
-  let data; try{ data=await buildWorkbookKeepLayout(); }catch(e0){ try{ data=new Uint8Array(buildWorkbook()); }catch(e){ $("exportMsg").textContent="Couldn't build the Excel file: "+e.message; return; } }
+async function buildExport(){
+  let data; try{ data=await buildWorkbookKeepLayout(); }catch(e0){ data=new Uint8Array(buildWorkbook()); }
   const base=S.fileName.replace(/\.(xlsx|xlsm|xls|csv)$/i,"");
   const pops=[...new Set(Object.keys(R).map(k=>k.split("|")[0]))].join(" ");
   const name=`${base} - checked ${pops}.xlsx`.replace(/[\\/:*?"<>|]/g,"-");
-  if(!dl){ try{ const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([data],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"})); a.download=name; document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000); $("exportMsg").textContent="Saved "+name+" (check your Downloads / Files app)."; }catch(e){ $("exportMsg").textContent="Couldn't save: "+e.message; } return; }
-  try{ await dl.save({filename:name,data}); $("exportMsg").textContent="Saved "+name; }
-  catch(e){ $("exportMsg").textContent=e&&e.code==="declined"?"Not saved.":e&&e.code==="host_unavailable"?"This app can't save files. Open the page in your phone's browser to save it.":"Couldn't save: "+(e&&e.message||e); }
+  return {data,name,pops};
+}
+const XLSX_MIME="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+/* Auto-mail: the link is a Google Apps Script web app in the user's own Google account that mails the file to them.
+   The link is kept only on this phone (localStorage), never in the page's code. */
+const mailUrlKey="popctl:mailUrl";
+try{ $("mailUrl").value=localStorage.getItem(mailUrlKey)||""; }catch(e){}
+$("mailUrl").addEventListener("change",()=>{ try{ localStorage.setItem(mailUrlKey,$("mailUrl").value.trim()); }catch(e){} });
+function mailUrl(){ const u=($("mailUrl").value||"").trim(); return /^https:\/\/script\.google(usercontent)?\.com\//.test(u)?u:""; }
+function b64(u8){ let s=""; for(let i=0;i<u8.length;i+=0x8000) s+=String.fromCharCode.apply(null,u8.subarray(i,i+0x8000)); return btoa(s); }
+async function mailExport(ex){
+  const url=mailUrl(); if(!url) return false;
+  $("exportMsg").textContent="Mailing "+ex.name+"…";
+  const body=JSON.stringify({name:ex.name,subject:"Fieldcheck "+ex.pops+" ("+new Date().toLocaleDateString("nl-BE")+")",
+    body:"Fieldcheck "+ex.pops+", made with POP check on "+new Date().toLocaleString("nl-BE")+".",file:b64(ex.data)});
+  try{
+    const r=await fetch(url,{method:"POST",body}); const j=await r.json().catch(()=>null);
+    if(j&&j.ok){ $("exportMsg").textContent="Mailed "+ex.name+" to your inbox."; return true; }
+    $("exportMsg").textContent="The mail link answered with an error"+(j&&j.error?": "+j.error:"")+". The file is still saved."; return true;
+  }catch(e){
+    try{ await fetch(url,{method:"POST",body,mode:"no-cors"}); $("exportMsg").textContent="Sent "+ex.name+" to the mail link (check your inbox)."; return true; }
+    catch(e2){ $("exportMsg").textContent="Couldn't mail it (no internet?). The file is still saved; tap Mail Excel to try again."; return true; }
+  }
+}
+function saveFile(ex){
+  if(!dl){ try{ const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([ex.data],{type:XLSX_MIME})); a.download=ex.name; document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000); $("exportMsg").textContent="Saved "+ex.name+" (check your Downloads / Files app)."; }catch(e){ $("exportMsg").textContent="Couldn't save: "+e.message; } return Promise.resolve(); }
+  return dl.save({filename:ex.name,data:ex.data}).then(()=>{ $("exportMsg").textContent="Saved "+ex.name; })
+    .catch(e=>{ $("exportMsg").textContent=e&&e.code==="declined"?"Not saved.":e&&e.code==="host_unavailable"?"This app can't save files. Open the page in your phone's browser to save it.":"Couldn't save: "+(e&&e.message||e); });
+}
+$("exportBtn").addEventListener("click",async()=>{
+  let ex; try{ ex=await buildExport(); }catch(e){ $("exportMsg").textContent="Couldn't build the Excel file: "+e.message; return; }
+  await saveFile(ex);
+  if(mailUrl()) await mailExport(ex);
+});
+$("mailBtn").addEventListener("click",async()=>{
+  let ex; try{ ex=await buildExport(); }catch(e){ $("exportMsg").textContent="Couldn't build the Excel file: "+e.message; return; }
+  if(await mailExport(ex)) return;
+  // no auto-mail link: open the share sheet with the file attached (pick Mail there)
+  try{ const f=new File([ex.data],ex.name,{type:XLSX_MIME});
+    if(navigator.canShare&&navigator.canShare({files:[f]})){ await navigator.share({files:[f],title:ex.name}); $("exportMsg").textContent="Shared "+ex.name+"."; return; } }
+  catch(e){ if(e&&e.name==="AbortError") return; }
+  $("exportMsg").textContent="Add an auto-mail link in setup to mail it, or use Save Excel.";
 });
 $("copyBtn").addEventListener("click",async()=>{
   const {sets,appends}=buildCommentPlan(); const off=S.off;
